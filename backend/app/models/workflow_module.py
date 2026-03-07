@@ -10,7 +10,7 @@ WHY THIS FILE:
   It stores CONFIG, not execution state (that's in module_run.py).
 """
 
-from sqlalchemy import Integer, String, Text, ForeignKey
+from sqlalchemy import Integer, String, Text, Boolean, ForeignKey
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from app.db.database import Base
 
@@ -39,6 +39,10 @@ class WorkflowModule(Base):
     completion_criteria: Mapped[str | None] = mapped_column(
         Text, nullable=True
     )  # Custom judge criteria; null = use defaults
+
+    require_approval: Mapped[bool] = mapped_column(
+        Boolean, default=False
+    )  # Human approval gate after this module
 
     # ── Relationship ───────────────────────────────────────────────────────────
     workflow: Mapped["Workflow"] = relationship("Workflow", back_populates="modules")

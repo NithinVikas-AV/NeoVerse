@@ -41,11 +41,20 @@ engine: AsyncEngine = create_async_engine(
 async def init_db():
     """
     Create all tables on startup if they don't exist.
-    WHY: Simpler than always requiring Alembic for fresh installs.
-    Production should still use `alembic upgrade head` for proper migrations.
+    Also runs lightweight migration for new columns.
     """
     # Import all models so Base.metadata knows about them
     from app.models import workflow, workflow_module, workflow_run, module_run, custom_module  # noqa
 
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
+
+    # ── Lightweight migrations (add columns that create_all won't add) ────────
+    from sqlalchemy import text
+    async with engine.begin() as conn:
+        try:
+            await conn.execute(text(
+                "ALTER TABLE workflow_modules ADD COLUMN require_approval BOOLEAN DEFAULT FALSE"
+            ))
+        except Exception:
+            pass  # Column already exists

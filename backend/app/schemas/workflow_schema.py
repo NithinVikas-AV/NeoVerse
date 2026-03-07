@@ -22,6 +22,7 @@ class ModuleConfig(BaseModel):
     llm: str | None = Field(None, description="LLM provider ('gemini', 'groq')")
     retries: int = Field(2, ge=1, le=10)
     completion_criteria: str | None = None
+    require_approval: bool = False
 
 
 class WorkflowCreate(BaseModel):
@@ -42,6 +43,8 @@ class WorkflowModuleResponse(BaseModel):
     position: int
     llm_provider: str | None
     retry_limit: int
+    completion_criteria: str | None = None
+    require_approval: bool = False
 
     model_config = {"from_attributes": True}
 

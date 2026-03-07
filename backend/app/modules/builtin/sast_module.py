@@ -1,36 +1,21 @@
 """
-sast_module.py — SAST Static Analysis Module
+sast_module.py — SAST Static Analysis Module (Semgrep)
 
 WHY THIS MODULE:
   LLMs can generate subtly insecure code even with good prompts.
-  "Secure-looking" code can still have:
-  - MD5/SHA1 usage (deprecated, collision-vulnerable)
-  - Hardcoded test credentials that made it to prod
-  - Use of `eval()` or `exec()` with user-controlled input
-  - SQL string concatenation buried in a helper function
-
   Static analysis tools catch these patterns deterministically.
   They don't need an LLM — they scan the AST and file content directly.
 
-  WHY BOTH SEMGREP AND BANDIT:
-  - Semgrep: Multi-language, 3000+ rules, regex-based pattern matching
-             Catches: injection patterns, insecure deserialization, weak crypto
-  - Bandit:  Python-specific AST analysis
-             Catches: subprocess calls, unsafe YAML loading, assert usage in tests
-  - They have DIFFERENT rule sets — running both increases coverage
-
-  WHY NO LLM in this module:
-  - Tools are deterministic — no hallucinations
-  - Faster than LLM calls
-  - Results are precise (line numbers, severity, confidence)
-  - This module demonstrates that not EVERYTHING in the pipeline needs AI
+  WHY SEMGREP:
+  - Multi-language, 3000+ rules, regex-based pattern matching
+  - Catches: injection patterns, insecure deserialization, weak crypto
+  - No hallucinations, precise results (line numbers, severity, confidence)
 
 WHAT IT DOES:
   1. Extracts code blocks from the secure_code module output
   2. Writes them to temporary files
-  3. Runs Semgrep + Bandit as subprocesses
-  4. Parses JSON output from both tools
-  5. Returns aggregated findings sorted by severity
+  3. Runs Semgrep as a subprocess
+  4. Parses JSON output and returns findings sorted by severity
 """
 
 import re
@@ -38,7 +23,6 @@ import tempfile
 import os
 from app.modules.core.base_module import BaseModule
 from app.tools.semgrep_runner import SemgrepRunner
-from app.tools.bandit_runner import BanditRunner
 
 
 class SASTModule(BaseModule):
@@ -48,14 +32,22 @@ class SASTModule(BaseModule):
         return "sast"
 
     async def run(self, project_context, accumulated_context, llm_provider, log_callback):
-        await log_callback("tool", "🔍 Extracting code blocks from previous output...", "sast")
+        await log_callback("tool", "🔍 Extracting code blocks for scanning...", "sast")
 
+        # Try previous module output first, fall back to project input
         code_output = accumulated_context.get("secure_code", "")
         code_blocks = self._extract_code_blocks(code_output)
 
         if not code_blocks:
-            await log_callback("warn", "⚠ No code blocks found to scan", "sast")
-            return "SAST: No code blocks detected in previous module output."
+            # Fall back: scan code blocks from project input description
+            project_desc = project_context.get("description", "")
+            code_blocks = self._extract_code_blocks(project_desc)
+            if code_blocks:
+                await log_callback("info", f"📋 No previous code output — scanning {len(code_blocks)} code blocks from project input", "sast")
+
+        if not code_blocks:
+            await log_callback("warn", "⚠ No code blocks found to scan (provide code in project input or add a code generation module before SAST)", "sast")
+            return "SAST: No code blocks detected. Provide code blocks in your project input or add a code generation module upstream."
 
         # Write code to temp directory for tool execution
         results = []
@@ -71,20 +63,11 @@ class SASTModule(BaseModule):
             await log_callback("tool", f"🔍 Scanning {len(files_written)} code files...", "sast")
 
             # ── Semgrep ───────────────────────────────────────────────────────
-            await log_callback("tool", "🔍 Running Semgrep (python.lang.security.*)", "sast")
+            await log_callback("tool", "🔍 Running Semgrep static analysis", "sast")
             semgrep = SemgrepRunner()
-            semgrep_findings = await semgrep.run(tmpdir)
-
-            # ── Bandit (Python only) ──────────────────────────────────────────
-            py_files = [f for f in files_written if f.endswith(".py")]
-            bandit_findings = []
-            if py_files:
-                await log_callback("tool", "🔍 Running Bandit (AST analysis)", "sast")
-                bandit = BanditRunner()
-                bandit_findings = await bandit.run(tmpdir)
+            all_findings = await semgrep.run(tmpdir)
 
         # ── Aggregate and format results ──────────────────────────────────────
-        all_findings = semgrep_findings + bandit_findings
         high = [f for f in all_findings if f.get("severity") == "HIGH"]
         medium = [f for f in all_findings if f.get("severity") == "MEDIUM"]
         low = [f for f in all_findings if f.get("severity") == "LOW"]
@@ -93,7 +76,7 @@ class SASTModule(BaseModule):
             for finding in findings:
                 await log_callback(
                     "warn" if severity == "MEDIUM" else "fail",
-                    f"⚠ {finding.get('tool')}: {finding.get('message')} (CWE-{finding.get('cwe', '?')})",
+                    f"⚠ Semgrep: {finding.get('message')} (CWE-{finding.get('cwe', '?')})",
                     "sast",
                 )
 

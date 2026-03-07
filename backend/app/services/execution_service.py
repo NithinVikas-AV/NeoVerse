@@ -39,6 +39,11 @@ log = get_logger(__name__)
 # A global dict (scoped to the process) provides the connection.
 _run_queues: dict[int, asyncio.Queue] = {}
 
+# Human approval gates: run_id → asyncio.Event
+# Set by the approve_run API endpoint, awaited by the execution engine.
+_approval_events: dict[int, asyncio.Event] = {}
+_rejection_flags: dict[int, bool] = {}
+
 
 class ExecutionService:
     def __init__(self, db: AsyncSession):
@@ -82,6 +87,7 @@ class ExecutionService:
                     "llm": m.llm_provider,
                     "retries": m.retry_limit,
                     "completion_criteria": m.completion_criteria,
+                    "require_approval": getattr(m, 'require_approval', False),
                 }
                 for m in sorted(workflow.modules, key=lambda x: x.position)
             ]
@@ -113,7 +119,12 @@ class ExecutionService:
         engine = ExecutionEngine()
 
         try:
-            state = await engine.execute(workflow_config, project_input, queue)
+            state = await engine.execute(
+                workflow_config, project_input, queue,
+                run_id=run_id,
+                approval_events=_approval_events,
+                rejection_flags=_rejection_flags,
+            )
 
             # Use a fresh independent session — the request session is already closed
             async with AsyncSessionLocal() as session:
@@ -208,3 +219,26 @@ class ExecutionService:
         run = await self.get_run(run_id)
         if run and run.status == RunStatus.RUNNING:
             run.status = RunStatus.CANCELLED
+
+    async def delete_run(self, run_id: int) -> bool:
+        """Delete a single run record and its module runs."""
+        run = await self.get_run(run_id)
+        if not run:
+            return False
+        await self.db.delete(run)
+        return True
+
+    @staticmethod
+    def approve_run(run_id: int):
+        """Signal the execution engine to proceed past a human approval gate."""
+        event = _approval_events.get(run_id)
+        if event:
+            event.set()
+
+    @staticmethod
+    def reject_run(run_id: int):
+        """Signal the execution engine to abort at a human approval gate."""
+        _rejection_flags[run_id] = True
+        event = _approval_events.get(run_id)
+        if event:
+            event.set()

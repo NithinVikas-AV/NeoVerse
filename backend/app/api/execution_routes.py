@@ -93,3 +93,26 @@ async def cancel_run(run_id: int, db: AsyncSession = Depends(get_db)):
     svc = ExecutionService(db)
     await svc.cancel_run(run_id)
     return {"status": "cancellation_requested"}
+
+
+@router.delete("/{run_id}", status_code=204)
+async def delete_run(run_id: int, db: AsyncSession = Depends(get_db)):
+    """Delete a single execution run and its module runs."""
+    svc = ExecutionService(db)
+    deleted = await svc.delete_run(run_id)
+    if not deleted:
+        raise HTTPException(status_code=404, detail="Run not found")
+
+
+@router.post("/{run_id}/approve", status_code=202)
+async def approve_run(run_id: int):
+    """Human approval: signal the execution engine to proceed."""
+    ExecutionService.approve_run(run_id)
+    return {"status": "approved"}
+
+
+@router.post("/{run_id}/reject", status_code=202)
+async def reject_run(run_id: int):
+    """Human rejection: signal the execution engine to abort."""
+    ExecutionService.reject_run(run_id)
+    return {"status": "rejected"}

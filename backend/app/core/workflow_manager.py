@@ -51,6 +51,7 @@ class WorkflowManager:
                 llm_provider=mod_config.get("llm"),
                 retry_limit=mod_config.get("retries", 2),
                 completion_criteria=mod_config.get("completion_criteria"),
+                require_approval=mod_config.get("require_approval", False),
             )
             self.db.add(wm)
 
@@ -107,6 +108,8 @@ class WorkflowManager:
                     position=i,
                     llm_provider=mod_config.get("llm"),
                     retry_limit=mod_config.get("retries", 2),
+                    completion_criteria=mod_config.get("completion_criteria"),
+                    require_approval=mod_config.get("require_approval", False),
                 )
                 self.db.add(wm)
 
