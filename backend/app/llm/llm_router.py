@@ -103,21 +103,38 @@ class GuardrailBlockError(Exception):
     pass
 
 
-def get_llm_client(
+async def get_llm_client(
     provider: str | None,
     module_id: str = "unknown",
+    log_callback=None,
 ) -> BaseLLMClient:
     """
     Returns a GuardedLLMClient wrapping the appropriate provider.
 
     Args:
-        provider:  "gemini" | "groq" | "ollama" | None
-        module_id: SDLC module name for audit logging (pass this from execution_engine)
+        provider:  "gemini" | "groq" | "ollama" | "auto" | None
+        module_id: SDLC module name for audit logging
+        log_callback: Optional async log function for routing transparency
+
+    When provider is "auto", uses local Ollama to assess task complexity
+    and picks the cheapest provider that can handle it.
 
     Returns:
         GuardedLLMClient — drop-in replacement, same interface as before
     """
     provider = (provider or "gemini").lower()
+
+    # ── Smart auto-routing via Ollama ──────────────────────────────────────
+    if provider == "auto":
+        from app.llm.smart_router import smart_router
+        chosen_provider, reasoning = await smart_router.assess_complexity(module_id)
+        if log_callback:
+            await log_callback(
+                "routing",
+                f"🤖 Auto-routing: {module_id} → {chosen_provider.upper()} ({reasoning})",
+                module_id,
+            )
+        provider = chosen_provider
 
     match provider:
         case "gemini":
