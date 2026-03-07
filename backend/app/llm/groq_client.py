@@ -52,7 +52,7 @@ class GroqClient(BaseLLMClient):
             model=settings.groq_model,
             messages=messages,
             temperature=0.2,
-            max_tokens=4096,
+            max_tokens=16384,
         )
         usage = response.usage
         input_tok = usage.prompt_tokens if usage else 0

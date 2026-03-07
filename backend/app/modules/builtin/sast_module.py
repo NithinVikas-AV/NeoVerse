@@ -46,8 +46,23 @@ class SASTModule(BaseModule):
                 await log_callback("info", f"📋 No previous code output — scanning {len(code_blocks)} code blocks from project input", "sast")
 
         if not code_blocks:
-            await log_callback("warn", "⚠ No code blocks found to scan (provide code in project input or add a code generation module before SAST)", "sast")
-            return "SAST: No code blocks detected. Provide code blocks in your project input or add a code generation module upstream."
+            # Last resort: treat the raw project input as code directly
+            raw_input = project_context.get("description", "")
+            if len(raw_input.strip()) > 30:
+                await log_callback("info", "📋 No fenced code blocks found — scanning raw project input as code", "sast")
+                # Try to detect language from content
+                lang = "python"
+                if "function " in raw_input or "const " in raw_input or "var " in raw_input:
+                    lang = "javascript"
+                elif "public class " in raw_input or "public static void" in raw_input:
+                    lang = "java"
+                elif "func " in raw_input and "package " in raw_input:
+                    lang = "go"
+                code_blocks = [(lang, raw_input.strip())]
+
+        if not code_blocks:
+            await log_callback("warn", "⚠ No code found to scan — paste code in the project input or add a code generation module before SAST", "sast")
+            return "SAST: No code detected. Paste your code in the project input or add a code generation module upstream."
 
         # Write code to temp directory for tool execution
         results = []

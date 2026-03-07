@@ -11,19 +11,90 @@ REQUIREMENTS:
 Produce a detailed architecture document with these sections:
 
 ## 1. High-Level Architecture
-Describe the major components and their responsibilities. Use text-based diagrams where helpful.
+Describe the major components and their responsibilities.
+
+**IMPORTANT: Include a Mermaid diagram** showing the system architecture. Use `graph TD` or `graph LR` style. Example:
+```mermaid
+graph TD
+    Client[Web Client] --> API[API Gateway]
+    API --> Auth[Auth Service]
+    API --> Core[Core Service]
+    Core --> DB[(Database)]
+    Core --> Cache[(Redis Cache)]
+```
 
 ## 2. Component Breakdown
 For each component: name, responsibility, technology choice, security considerations.
 
+Include a Mermaid component diagram:
+```mermaid
+graph LR
+    subgraph Frontend
+        UI[React App]
+    end
+    subgraph Backend
+        API[FastAPI]
+        Auth[Auth Module]
+        BL[Business Logic]
+    end
+    subgraph Data
+        DB[(PostgreSQL)]
+        Cache[(Redis)]
+    end
+    UI --> API
+    API --> Auth
+    API --> BL
+    BL --> DB
+    BL --> Cache
+```
+
 ## 3. Data Flow
 Describe how data moves through the system. Identify where sensitive data is stored, processed, and transmitted.
+
+Include a Mermaid sequence diagram showing a critical flow (e.g., authentication):
+```mermaid
+sequenceDiagram
+    participant U as User
+    participant A as API
+    participant Auth as Auth Service
+    participant DB as Database
+    U->>A: POST /login
+    A->>Auth: Validate credentials
+    Auth->>DB: Lookup user
+    DB-->>Auth: User record
+    Auth-->>A: JWT token
+    A-->>U: 200 OK + token
+```
 
 ## 4. API Boundaries
 List all internal and external API interfaces. For each: endpoint pattern, authentication mechanism, authorization model.
 
 ## 5. Security Boundaries and Trust Zones
 Define trust boundaries. Which components are in the DMZ? Which have DB access? What's the principle of least privilege model?
+
+Include a Mermaid diagram showing trust zones:
+```mermaid
+graph TD
+    subgraph "Public Zone"
+        Client[Client]
+    end
+    subgraph "DMZ"
+        LB[Load Balancer]
+        WAF[WAF]
+    end
+    subgraph "Trusted Zone"
+        API[API Server]
+        Auth[Auth Service]
+    end
+    subgraph "Restricted Zone"
+        DB[(Database)]
+        Secrets[Vault]
+    end
+    Client --> WAF --> LB --> API
+    API --> Auth
+    API --> DB
+    Auth --> Secrets
+```
 
 ## 6. Integration Points and External Dependencies
 List third-party services, libraries, and external APIs. Flag security considerations for each.
@@ -36,3 +107,5 @@ Explicitly document security design choices:
 - How is audit logging structured?
 
 Be specific about technology choices. "Use JWT with RS256, 15-minute expiry, refresh token rotation" not "implement authentication".
+
+IMPORTANT: All Mermaid diagrams MUST be wrapped in ```mermaid code fences. Make diagrams detailed and specific to the project, not generic templates.

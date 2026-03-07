@@ -153,6 +153,11 @@ class ExecutionEngine:
                     log_callback=self._emit_log,
                 )
 
+                # Flush the token accumulator NOW — before the judge call
+                # WHY: The judge uses Ollama (free). If we flush after the judge,
+                # the accumulator's provider gets overwritten to "ollama" and cost=$0.
+                module_usage = token_accumulator.flush()
+
                 # ── Judge evaluates output ────────────────────────────────────
                 await self._emit_log(
                     "llm",
@@ -166,11 +171,14 @@ class ExecutionEngine:
                     criteria=module_config.get("completion_criteria"),
                 )
 
+                # Discard judge tokens (Ollama = free, don't mix with module cost)
+                token_accumulator.flush()
+
                 if judgment.passed:
                     state.accumulated_context[module_id] = output
 
-                    # Flush the token accumulator for this module
-                    usage = token_accumulator.flush()
+                    # Use the module usage we captured before judge call
+                    usage = module_usage
                     state.module_token_usage[module_id] = usage
                     state.total_input_tokens += usage["input_tokens"]
                     state.total_output_tokens += usage["output_tokens"]
@@ -178,8 +186,9 @@ class ExecutionEngine:
 
                     await self._emit_log(
                         "pass",
-                        f"✓ PASS — {judgment.reason} | tokens: {usage['input_tokens']}+{usage['output_tokens']}",
+                        f"✓ PASS — {judgment.reason} | tokens: {usage['input_tokens']}+{usage['output_tokens']} | cost: ${usage['cost_usd']:.4f}",
                         module_id=module_id,
+                        extra={"cost_usd": usage["cost_usd"], "tokens": usage["input_tokens"] + usage["output_tokens"]},
                     )
 
                     # ── Human approval gate ───────────────────────────────────
@@ -254,6 +263,7 @@ class ExecutionEngine:
         log_type: str,
         message: str,
         module_id: str | None = None,
+        extra: dict | None = None,
     ):
         """
         Puts a log event into the async queue.
@@ -264,6 +274,8 @@ class ExecutionEngine:
             "msg": message,
             "module_id": module_id,
         }
+        if extra:
+            entry.update(extra)
         if self._log_queue:
             await self._log_queue.put(entry)
         log.info("execution_log", type=log_type, msg=message, module_id=module_id)

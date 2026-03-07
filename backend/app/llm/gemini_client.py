@@ -66,7 +66,7 @@ class GeminiClient(BaseLLMClient):
             prompt,
             generation_config=self._genai.types.GenerationConfig(
                 temperature=0.3,
-                max_output_tokens=4096,
+                max_output_tokens=16384,
             ),
         )
         usage = response.usage_metadata
