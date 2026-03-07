@@ -13,7 +13,7 @@ aiofiles==23.2.1
 
 # LLM Providers (install what you need)
 google-generativeai==0.7.2
-groq==0.9.0
+groq>=0.11.0
 
 # Retrieval
 tavily-python==0.3.3

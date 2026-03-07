@@ -11,9 +11,15 @@ log = get_logger(__name__)
 
 
 class ModuleRegistry:
+    # Class-level shared state — all instances share the same registry.
+    # WHY: ExecutionEngine and ModuleService both create ModuleRegistry().
+    # Without shared state, custom modules registered by ModuleService
+    # were invisible to ExecutionEngine (they were in a different instance).
+    _modules: dict = {}
+    _loaded: bool = False
+
     def __init__(self):
-        self._modules = {}
-        self._loaded = False
+        pass  # Uses class-level shared state
 
     def _load_builtins(self):
         if self._loaded:

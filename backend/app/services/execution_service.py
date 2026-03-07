@@ -154,6 +154,7 @@ class ExecutionService:
     async def list_runs(self, workflow_id: int) -> list[WorkflowRun]:
         result = await self.db.execute(
             select(WorkflowRun)
+            .options(selectinload(WorkflowRun.module_runs))
             .where(WorkflowRun.workflow_id == workflow_id)
             .order_by(WorkflowRun.created_at.desc())
         )

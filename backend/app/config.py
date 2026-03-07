@@ -53,7 +53,7 @@ class Settings(BaseSettings):
     # ── LLM Model Names ────────────────────────────────────────────────────────
     # These can be overridden per-module, but these are the defaults.
     gemini_model: str = "gemini-2.5-flash"
-    groq_model: str = "llama3-8b-8192"
+    groq_model: str = "llama-3.3-70b-versatile"
 
 
 @lru_cache
