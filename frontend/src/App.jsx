@@ -43,12 +43,12 @@ const STYLES = `
 
 // ─── BUILT-IN MODULE DEFINITIONS (UI metadata only) ──────────────────────────
 const BUILT_IN_MODULES = [
-  { id:"requirements", name:"Requirements Analysis", type:"prompt", icon:"📋", description:"Generates functional & security requirements", llmHint:"gemini", color:"#58a6ff", what:"Extracts functional + security requirements from your project description using a structured LLM prompt.", why:"Security requirements as the FIRST step — before any code is written." },
-  { id:"design", name:"Design Generation", type:"prompt", icon:"🏗️", description:"System architecture and component breakdown", llmHint:"gemini", color:"#bc8cff", what:"Generates architecture, data flows, and API boundaries from requirements.", why:"Catches insecure design patterns before they're baked into code." },
-  { id:"threat_model", name:"Threat Modeling", type:"tool+prompt", icon:"🎯", description:"STRIDE/DREAD + live Tavily threat intelligence", llmHint:"gemini", color:"#f0a500", what:"Searches for live CVEs via Tavily, then runs STRIDE/DREAD analysis with real-world context.", why:"Context-aware threat analysis using current CVEs, not generic checklists." },
-  { id:"secure_code", name:"Secure Code Generation", type:"prompt", icon:"⚡", description:"Code generation with OWASP controls baked in", llmHint:"groq", color:"#39d353", what:"Generates code with the threat model as explicit context so mitigations are baked in.", why:"Groq LLaMA used here for 10x faster code generation." },
-  { id:"sast", name:"SAST Scan", type:"tool", icon:"🔍", description:"Semgrep + Bandit static analysis", llmHint:null, color:"#f85149", what:"Runs Semgrep and Bandit on generated code, returns findings by severity.", why:"Deterministic — catches what LLMs miss, no hallucinations." },
-  { id:"report", name:"Security Report", type:"prompt", icon:"📊", description:"Executive security report from all outputs", llmHint:"gemini", color:"#58a6ff", what:"Aggregates all module outputs into an executive report with risk matrix and remediation roadmap.", why:"One document for stakeholders, auditors, and the dev team." },
+  { id:"requirements", name:"Requirements Analysis", type:"prompt", icon:"📋", description:"Generates functional & security requirements", llmHint:"gemini", color:"#58a6ff", what:"Extracts functional + security requirements from your project description using a structured LLM prompt.", why:"Security requirements as the FIRST step — before any code is written.", defaultCriteria:"Output must contain both functional requirements AND security requirements sections with at least 5 items each." },
+  { id:"design", name:"Design Generation", type:"prompt", icon:"🏗️", description:"System architecture and component breakdown", llmHint:"gemini", color:"#bc8cff", what:"Generates architecture, data flows, and API boundaries from requirements.", why:"Catches insecure design patterns before they're baked into code.", defaultCriteria:"Output must describe system components, data flows, and API boundaries." },
+  { id:"threat_model", name:"Threat Modeling", type:"tool+prompt", icon:"🎯", description:"STRIDE/DREAD + live Tavily threat intelligence", llmHint:"gemini", color:"#f0a500", what:"Searches for live CVEs via Tavily, then runs STRIDE/DREAD analysis with real-world context.", why:"Context-aware threat analysis using current CVEs, not generic checklists.", defaultCriteria:"Output must include STRIDE analysis with specific threats identified and DREAD severity ratings." },
+  { id:"secure_code", name:"Secure Code Generation", type:"prompt", icon:"⚡", description:"Code generation with OWASP controls baked in", llmHint:"groq", color:"#39d353", what:"Generates code with the threat model as explicit context so mitigations are baked in.", why:"Groq LLaMA used here for 10x faster code generation.", defaultCriteria:"Output must contain actual code with security controls (input validation, auth, error handling)." },
+  { id:"sast", name:"SAST Scan", type:"tool", icon:"🔍", description:"Semgrep static analysis", llmHint:null, color:"#f85149", what:"Runs Semgrep on generated code, returns findings by severity.", why:"Deterministic — catches what LLMs miss, no hallucinations.", defaultCriteria:"Output must contain a findings summary with severity levels." },
+  { id:"report", name:"Security Report", type:"prompt", icon:"📊", description:"Executive security report from all outputs", llmHint:"gemini", color:"#58a6ff", what:"Aggregates all module outputs into an executive report with risk matrix and remediation roadmap.", why:"One document for stakeholders, auditors, and the dev team.", defaultCriteria:"Output must have an executive summary, risk matrix, and remediation recommendations." },
 ];
 
 // ─── COMPONENTS ──────────────────────────────────────────────────────────────
@@ -91,13 +91,14 @@ export default function App() {
   // ── Workflow state ─────────────────────────────────────────────────────────
   const [savedWorkflows, setSavedWorkflows] = useState([]);
   const [selectedModules, setSelectedModules] = useState([
-    {id:"requirements",llm:"gemini",retries:3},
-    {id:"design",llm:"gemini",retries:3},
-    {id:"threat_model",llm:"gemini",retries:2},
-    {id:"secure_code",llm:"groq",retries:2},
-    {id:"sast",llm:null,retries:1},
-    {id:"report",llm:"gemini",retries:2},
+    {id:"requirements",llm:"gemini",retries:3,completion_criteria:"",require_approval:false},
+    {id:"design",llm:"gemini",retries:3,completion_criteria:"",require_approval:false},
+    {id:"threat_model",llm:"gemini",retries:2,completion_criteria:"",require_approval:false},
+    {id:"secure_code",llm:"groq",retries:2,completion_criteria:"",require_approval:false},
+    {id:"sast",llm:null,retries:1,completion_criteria:"",require_approval:false},
+    {id:"report",llm:"gemini",retries:2,completion_criteria:"",require_approval:false},
   ]);
+  const [pendingApproval, setPendingApproval] = useState(null);  // {module_id, output_preview}
   const [workflowName, setWorkflowName] = useState("My SSDLC Workflow");
   const [projectInput, setProjectInput] = useState("A REST API for a financial transaction system with user authentication, payment processing, and audit logging.");
   const [expandedModule, setExpandedModule] = useState(null);
@@ -170,7 +171,7 @@ export default function App() {
       setSelectedModules(p => p.filter(m => m.id !== id));
     } else {
       const meta = allModulesMeta.find(m => m.id === id);
-      setSelectedModules(p => [...p, {id, llm: meta?.llmHint || "gemini", retries: 2}]);
+      setSelectedModules(p => [...p, {id, llm: meta?.llmHint || "gemini", retries: 2, completion_criteria: "", require_approval: false}]);
     }
   };
 
@@ -185,7 +186,7 @@ export default function App() {
     try {
       const payload = {
         name: workflowName,
-        modules: selectedModules.map((m, i) => ({id: m.id, llm: m.llm, retries: m.retries, position: i})),
+        modules: selectedModules.map((m, i) => ({id: m.id, llm: m.llm, retries: m.retries, position: i, completion_criteria: m.completion_criteria || null, require_approval: m.require_approval || false})),
       };
       const r = await fetch(`${API}/workflows/`, {
         method: "POST", headers: {"Content-Type":"application/json"},
@@ -225,7 +226,7 @@ export default function App() {
       addLog("system", "🚀 Saving workflow configuration...");
       const wfPayload = {
         name: workflowName,
-        modules: selectedModules.map((m, i) => ({id: m.id, llm: m.llm, retries: m.retries, position: i})),
+        modules: selectedModules.map((m, i) => ({id: m.id, llm: m.llm, retries: m.retries, position: i, completion_criteria: m.completion_criteria || null, require_approval: m.require_approval || false})),
       };
       const wfRes = await fetch(`${API}/workflows/`, {
         method: "POST", headers: {"Content-Type":"application/json"},
@@ -269,13 +270,12 @@ export default function App() {
             es.close();
             setRunning(false);
             setRunComplete(true);
-            // Fetch final run stats
+            setPendingApproval(null);
             fetch(`${API}/executions/${run.id}`)
               .then(r => r.json())
               .then(finalRun => {
                 setRunStats({
                   tokens: (finalRun.total_input_tokens || 0) + (finalRun.total_output_tokens || 0),
-                  cost: finalRun.estimated_cost_usd || 0,
                   status: finalRun.status,
                   moduleCount: selectedModules.length,
                 });
@@ -289,6 +289,13 @@ export default function App() {
                 }
               })
               .catch(() => { setRunning(false); setRunComplete(true); });
+            return;
+          }
+
+          // Human approval gate
+          if (entry.type === "approval_required") {
+            setPendingApproval({ module_id: entry.module_id, output_preview: entry.output_preview });
+            addLog("system", `⏸ ${entry.msg}`, entry.module_id);
             return;
           }
 
@@ -473,7 +480,7 @@ export default function App() {
                         <span style={{fontSize:11,color:COLORS.textMuted}}>{wf.modules?.length || 0} modules</span>
                         <button className="btn btn-ghost" style={{padding:"4px 10px",fontSize:11}} onClick={() => {
                           setWorkflowName(wf.name);
-                          setSelectedModules(wf.modules.map(m => ({id:m.module_id,llm:m.llm_provider,retries:m.retry_limit})));
+                          setSelectedModules(wf.modules.map(m => ({id:m.module_id,llm:m.llm_provider,retries:m.retry_limit,completion_criteria:m.completion_criteria||"",require_approval:m.require_approval||false})));
                         }}>Load</button>
                         <button className="btn btn-ghost" style={{padding:"4px 10px",fontSize:11}} onClick={async () => {
                           try {
@@ -582,6 +589,16 @@ export default function App() {
                           </select>
                         </div>
                       </div>
+                      <div style={{paddingLeft:26,marginTop:8}}>
+                        <label style={{fontSize:10,fontFamily:"'JetBrains Mono'",color:COLORS.textDim,letterSpacing:"0.1em",display:"block",marginBottom:4}}>COMPLETION CRITERIA</label>
+                        <input className="input-field" style={{fontSize:12,padding:"5px 8px"}} placeholder={mod.defaultCriteria || "Output must be complete, coherent, and directly address the task."} value={mod.config.completion_criteria||""} onChange={e=>updateModuleConfig(mod.id,"completion_criteria",e.target.value)}/>
+                      </div>
+                      <div style={{paddingLeft:26,marginTop:8,display:"flex",alignItems:"center",gap:8}}>
+                        <label style={{fontSize:10,fontFamily:"'JetBrains Mono'",color:COLORS.textDim,letterSpacing:"0.1em",cursor:"pointer",display:"flex",alignItems:"center",gap:6}}>
+                          <input type="checkbox" checked={mod.config.require_approval||false} onChange={e=>updateModuleConfig(mod.id,"require_approval",e.target.checked)} style={{accentColor:COLORS.amber}}/>
+                          REQUIRE HUMAN APPROVAL
+                        </label>
+                      </div>
                     </div>
                   ))}
                 </div>
@@ -629,10 +646,28 @@ export default function App() {
                       ▶ Start Run
                     </button>
                   )}
-                  {running && (
+                  {running && !pendingApproval && (
                     <button className="btn btn-danger" style={{justifyContent:"center"}} onClick={cancelRun}>
                       ⬛ Cancel Run
                     </button>
+                  )}
+                  {pendingApproval && (
+                    <div className="card" style={{padding:14,borderColor:COLORS.amber,background:"#2d2200"}}>
+                      <div style={{fontSize:13,fontFamily:"'JetBrains Mono'",color:COLORS.amber,marginBottom:8}}>⏸ APPROVAL REQUIRED — {pendingApproval.module_id}</div>
+                      {pendingApproval.output_preview && <pre style={{fontSize:11,color:COLORS.textMuted,background:COLORS.bg,padding:"8px 12px",borderRadius:4,maxHeight:100,overflow:"auto",whiteSpace:"pre-wrap",margin:"0 0 10px 0"}}>{pendingApproval.output_preview}</pre>}
+                      <div style={{display:"flex",gap:10}}>
+                        <button className="btn btn-primary" style={{flex:1,justifyContent:"center"}} onClick={async()=>{
+                          await fetch(`${API}/executions/${currentRunId}/approve`,{method:"POST"});
+                          setPendingApproval(null);
+                          addLog("pass","✓ Approved — continuing execution",pendingApproval.module_id);
+                        }}>✓ Approve & Continue</button>
+                        <button className="btn btn-danger" style={{flex:1,justifyContent:"center"}} onClick={async()=>{
+                          await fetch(`${API}/executions/${currentRunId}/reject`,{method:"POST"});
+                          setPendingApproval(null);
+                          addLog("fail","✗ Rejected — stopping workflow",pendingApproval.module_id);
+                        }}>✗ Reject & Stop</button>
+                      </div>
+                    </div>
                   )}
                   {runComplete && runStats && (
                     <div className="card" style={{padding:14,borderColor:runStats.status==="failed"?COLORS.red:COLORS.green}}>
@@ -641,7 +676,6 @@ export default function App() {
                       </div>
                       <div style={{fontSize:12,color:COLORS.textMuted}}>Modules: {runStats.moduleCount}</div>
                       <div style={{fontSize:12,color:COLORS.textMuted}}>Tokens: {runStats.tokens.toLocaleString()}</div>
-                      <div style={{fontSize:12,color:COLORS.textMuted}}>Cost: ~${runStats.cost.toFixed(4)}</div>
                       {currentRunId && <div style={{fontSize:11,fontFamily:"'JetBrains Mono'",color:COLORS.textDim,marginTop:6}}>Run ID: #{currentRunId}</div>}
                     </div>
                   )}
@@ -935,18 +969,47 @@ function RunHistory({ API }) {
                 </div>
                 <div style={{fontSize:12,color:COLORS.textMuted,fontFamily:"'JetBrains Mono'"}}>
                   {new Date(run.created_at).toLocaleString()} ·
-                  Tokens: {((run.total_input_tokens||0)+(run.total_output_tokens||0)).toLocaleString()} ·
-                  Cost: ${(run.estimated_cost_usd||0).toFixed(4)}
+                  Tokens: {((run.total_input_tokens||0)+(run.total_output_tokens||0)).toLocaleString()}
                 </div>
               </div>
+              <button className="btn btn-ghost" style={{padding:"4px 10px",fontSize:11,color:COLORS.red}} onClick={async(e)=>{
+                e.stopPropagation();
+                if(!confirm("Delete this run?")) return;
+                try {
+                  await fetch(`${API}/executions/${run.id}`,{method:"DELETE"});
+                  setRuns(p=>p.filter(r=>r.id!==run.id));
+                } catch(err) { console.error(err); }
+              }}>🗑</button>
               <span style={{color:COLORS.textDim}}>{isExpanded?"▲":"▼"}</span>
             </div>
             {isExpanded && run.results && (
               <div style={{borderTop:`1px solid ${COLORS.border}`,padding:"12px 16px"}}>
-                <div style={{fontSize:10,fontFamily:"'JetBrains Mono'",color:COLORS.textDim,letterSpacing:"0.1em",marginBottom:8}}>MODULE OUTPUTS</div>
+                <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",marginBottom:8}}>
+                  <div style={{fontSize:10,fontFamily:"'JetBrains Mono'",color:COLORS.textDim,letterSpacing:"0.1em"}}>MODULE OUTPUTS</div>
+                  <button className="btn btn-ghost" style={{padding:"4px 12px",fontSize:11}} onClick={(e) => {
+                    e.stopPropagation();
+                    const all = Object.entries(run.results).map(([k,v]) => `# ${k.toUpperCase()}\n\n${typeof v==="string"?v:JSON.stringify(v,null,2)}`).join("\n\n---\n\n");
+                    const blob = new Blob([all], {type:"text/markdown"});
+                    const url = URL.createObjectURL(blob);
+                    const a = document.createElement("a");
+                    a.href = url; a.download = `ssdlc_output_run_${run.id}.md`; a.click();
+                    URL.revokeObjectURL(url);
+                  }}>📦 Download All</button>
+                </div>
                 {Object.entries(run.results).map(([moduleId, output]) => (
                   <div key={moduleId} style={{marginBottom:12}}>
-                    <div style={{fontSize:12,fontFamily:"'JetBrains Mono'",color:COLORS.amber,marginBottom:4}}>{moduleId}</div>
+                    <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",marginBottom:4}}>
+                      <div style={{fontSize:12,fontFamily:"'JetBrains Mono'",color:COLORS.amber}}>{moduleId}</div>
+                      <button className="btn btn-ghost" style={{padding:"2px 8px",fontSize:10}} onClick={(e) => {
+                        e.stopPropagation();
+                        const content = typeof output==="string"?output:JSON.stringify(output,null,2);
+                        const blob = new Blob([content], {type:"text/markdown"});
+                        const url = URL.createObjectURL(blob);
+                        const a = document.createElement("a");
+                        a.href = url; a.download = `${moduleId}_run_${run.id}.md`; a.click();
+                        URL.revokeObjectURL(url);
+                      }}>📥 Download</button>
+                    </div>
                     <pre style={{fontSize:11,color:COLORS.textMuted,background:COLORS.bg,padding:"8px 12px",borderRadius:4,maxHeight:120,overflow:"auto",whiteSpace:"pre-wrap",margin:0}}>
                       {typeof output==="string"?output.slice(0,500):JSON.stringify(output,null,2).slice(0,500)}
                       {(typeof output==="string"?output:JSON.stringify(output)).length>500?"...":""}
