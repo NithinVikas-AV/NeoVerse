@@ -8,7 +8,7 @@ WHY THIS FILE:
 
 from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.workflow_manager import WorkflowManager
-from app.schemas.workflow_schema import WorkflowCreate, WorkflowUpdate
+from app.schemas.workflow_schema import WorkflowCreate, WorkflowUpdate, ModuleConfig
 from datetime import datetime, timezone
 
 
@@ -61,3 +61,22 @@ class WorkflowService:
                 ],
             },
         }
+
+    async def import_workflow(self, data: dict):
+        """Import a workflow from exported JSON. Creates a new workflow."""
+        wf_data = data.get("workflow", data)  # support both wrapped and raw
+        name = wf_data.get("name", "Imported Workflow")
+        description = wf_data.get("description", "")
+        modules = [
+            {
+                "id": m.get("id", m.get("module_id", "")),
+                "llm": m.get("llm", m.get("llm_provider", "gemini")),
+                "retries": m.get("retries", m.get("retry_limit", 2)),
+            }
+            for m in wf_data.get("modules", [])
+        ]
+        return await self.manager.create(
+            name=name,
+            description=description,
+            modules=modules,
+        )

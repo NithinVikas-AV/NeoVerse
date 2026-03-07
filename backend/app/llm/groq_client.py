@@ -37,20 +37,8 @@ class GroqClient(BaseLLMClient):
         return "groq"
 
     async def complete(self, prompt: str, system_prompt: str = "") -> str:
-        messages = []
-        if system_prompt:
-            messages.append({"role": "system", "content": system_prompt})
-        messages.append({"role": "user", "content": prompt})
-
-        response = await self._client.chat.completions.create(
-            model=settings.groq_model,
-            messages=messages,
-            temperature=0.2,    # Very low for code — we want deterministic, correct code
-            max_tokens=4096,
-        )
-        text = response.choices[0].message.content
-        log.info("groq_complete", output_length=len(text))
-        return text
+        result = await self.complete_with_metadata(prompt, system_prompt)
+        return result.text
 
     async def complete_with_metadata(
         self, prompt: str, system_prompt: str = ""
@@ -67,10 +55,19 @@ class GroqClient(BaseLLMClient):
             max_tokens=4096,
         )
         usage = response.usage
+        input_tok = usage.prompt_tokens if usage else 0
+        output_tok = usage.completion_tokens if usage else 0
+
+        # Report to global accumulator for cost tracking
+        from app.utils.cost_tracker import token_accumulator
+        token_accumulator.record("groq", input_tok, output_tok)
+
+        log.info("groq_complete", input_tokens=input_tok, output_tokens=output_tok)
+
         return LLMResponse(
             text=response.choices[0].message.content,
-            input_tokens=usage.prompt_tokens if usage else 0,
-            output_tokens=usage.completion_tokens if usage else 0,
+            input_tokens=input_tok,
+            output_tokens=output_tok,
             model=settings.groq_model,
             provider="groq",
         )

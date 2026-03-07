@@ -55,31 +55,34 @@ class GeminiClient(BaseLLMClient):
         means we don't block the event loop during the API call (which can
         take 1-3 seconds for long prompts).
         """
-        response = await self._model.generate_content_async(
-            prompt,
-            generation_config=self._genai.types.GenerationConfig(
-                temperature=0.3,   # Lower temp = more deterministic, better for analysis
-                max_output_tokens=4096,
-            ),
-        )
-        text = response.text
-        log.info(
-            "gemini_complete",
-            input_length=len(prompt),
-            output_length=len(text),
-        )
-        return text
+        result = await self.complete_with_metadata(prompt, system_prompt)
+        return result.text
 
     async def complete_with_metadata(
         self, prompt: str, system_prompt: str = ""
     ) -> LLMResponse:
         """Returns response with token usage for cost tracking."""
-        response = await self._model.generate_content_async(prompt)
+        response = await self._model.generate_content_async(
+            prompt,
+            generation_config=self._genai.types.GenerationConfig(
+                temperature=0.3,
+                max_output_tokens=4096,
+            ),
+        )
         usage = response.usage_metadata
+        input_tok = usage.prompt_token_count if usage else 0
+        output_tok = usage.candidates_token_count if usage else 0
+
+        # Report to global accumulator for cost tracking
+        from app.utils.cost_tracker import token_accumulator
+        token_accumulator.record("gemini", input_tok, output_tok)
+
+        log.info("gemini_complete", input_tokens=input_tok, output_tokens=output_tok)
+
         return LLMResponse(
             text=response.text,
-            input_tokens=usage.prompt_token_count if usage else 0,
-            output_tokens=usage.candidates_token_count if usage else 0,
+            input_tokens=input_tok,
+            output_tokens=output_tok,
             model=settings.gemini_model,
             provider="gemini",
         )

@@ -56,7 +56,8 @@ class CompletionJudge:
     """
 
     def __init__(self):
-        self.client = OllamaClient()
+        # Judge-specific settings: low tokens (PASS/FAIL is short), low temperature (deterministic)
+        self.client = OllamaClient(max_tokens=200, temperature=0.1)
         self._judge_prompt_template = load_prompt("completion_judge_prompt.txt")
 
     async def evaluate(

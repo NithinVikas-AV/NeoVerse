@@ -112,6 +112,8 @@ export default function App() {
   const [moduleStatuses, setModuleStatuses] = useState({});
   const [currentRunId, setCurrentRunId] = useState(null);
   const [runError, setRunError] = useState("");
+  const [runResults, setRunResults] = useState(null);
+  const [viewingOutput, setViewingOutput] = useState(null);
   const logsRef = useRef(null);
   const esRef = useRef(null);
 
@@ -211,6 +213,8 @@ export default function App() {
     setLogs([]);
     setRunStats(null);
     setRunError("");
+    setRunResults(null);
+    setViewingOutput(null);
     setModuleStatuses({});
 
     // Close any existing SSE stream
@@ -275,6 +279,11 @@ export default function App() {
                   status: finalRun.status,
                   moduleCount: selectedModules.length,
                 });
+                if (finalRun.results) {
+                  setRunResults(finalRun.results);
+                  const firstKey = Object.keys(finalRun.results)[0];
+                  if (firstKey) setViewingOutput(firstKey);
+                }
                 if (finalRun.status === "failed") {
                   setRunError(finalRun.error_message || "Workflow failed");
                 }
@@ -427,25 +436,68 @@ export default function App() {
                 <label style={{fontSize:12,color:COLORS.textMuted,display:"block",marginBottom:6}}>PROJECT INPUT (sent to first module)</label>
                 <textarea className="input-field" rows={3} value={projectInput} onChange={e=>setProjectInput(e.target.value)} style={{resize:"vertical"}}/>
               </div>
-              <div style={{display:"flex",gap:10,alignItems:"center"}}>
+              <div style={{display:"flex",gap:10,alignItems:"center",flexWrap:"wrap"}}>
                 <button className="btn btn-ghost" onClick={saveWorkflow} disabled={saving||backendStatus!=="connected"}>
                   {saving ? "Saving..." : "💾 Save Workflow"}
                 </button>
+                <button className="btn btn-ghost" onClick={() => document.getElementById("import-wf-input").click()} disabled={backendStatus!=="connected"}>
+                  📂 Import JSON
+                </button>
+                <input id="import-wf-input" type="file" accept=".json" style={{display:"none"}} onChange={async (e) => {
+                  const file = e.target.files?.[0];
+                  if (!file) return;
+                  try {
+                    const text = await file.text();
+                    const json = JSON.parse(text);
+                    const res = await fetch(`${API}/workflows/import`, {
+                      method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify(json)
+                    });
+                    if (!res.ok) throw new Error("Import failed");
+                    const imported = await res.json();
+                    setSavedWorkflows(p => [...p, imported]);
+                    setSaveMsg(`✓ Imported "${imported.name}"`);
+                    setTimeout(() => setSaveMsg(""), 3000);
+                  } catch(err) { setSaveMsg(`Import failed: ${err.message}`); }
+                  e.target.value = "";
+                }}/>
                 {saveMsg && <span style={{fontSize:13,color:saveMsg.includes("failed")?COLORS.red:COLORS.green,fontFamily:"'JetBrains Mono'"}}>{saveMsg}</span>}
-                {savedWorkflows.length > 0 && (
-                  <select className="input-field" style={{width:"auto",fontSize:12,padding:"6px 10px"}}
-                    onChange={e => {
-                      const wf = savedWorkflows.find(w => w.id === Number(e.target.value));
-                      if (wf) {
-                        setWorkflowName(wf.name);
-                        setSelectedModules(wf.modules.map(m => ({id:m.module_id,llm:m.llm_provider,retries:m.retry_limit})));
-                      }
-                    }}>
-                    <option value="">Load saved workflow…</option>
-                    {savedWorkflows.map(wf => <option key={wf.id} value={wf.id}>#{wf.id} — {wf.name}</option>)}
-                  </select>
-                )}
               </div>
+              {savedWorkflows.length > 0 && (
+                <div style={{marginTop:12}}>
+                  <div style={{fontSize:11,fontFamily:"'JetBrains Mono'",color:COLORS.textDim,letterSpacing:"0.1em",textTransform:"uppercase",marginBottom:8}}>Saved Workflows</div>
+                  <div style={{display:"flex",flexDirection:"column",gap:6}}>
+                    {savedWorkflows.map(wf => (
+                      <div key={wf.id} className="card" style={{padding:"8px 12px",display:"flex",alignItems:"center",gap:10}}>
+                        <span style={{fontSize:11,fontFamily:"'JetBrains Mono'",color:COLORS.textDim}}>#{wf.id}</span>
+                        <span style={{flex:1,fontSize:14,fontWeight:600}}>{wf.name}</span>
+                        <span style={{fontSize:11,color:COLORS.textMuted}}>{wf.modules?.length || 0} modules</span>
+                        <button className="btn btn-ghost" style={{padding:"4px 10px",fontSize:11}} onClick={() => {
+                          setWorkflowName(wf.name);
+                          setSelectedModules(wf.modules.map(m => ({id:m.module_id,llm:m.llm_provider,retries:m.retry_limit})));
+                        }}>Load</button>
+                        <button className="btn btn-ghost" style={{padding:"4px 10px",fontSize:11}} onClick={async () => {
+                          try {
+                            const res = await fetch(`${API}/workflows/${wf.id}/export`);
+                            const data = await res.json();
+                            const blob = new Blob([JSON.stringify(data, null, 2)], {type:"application/json"});
+                            const url = URL.createObjectURL(blob);
+                            const a = document.createElement("a");
+                            a.href = url; a.download = `workflow_${wf.name.replace(/\s+/g,"_")}.json`; a.click();
+                            URL.revokeObjectURL(url);
+                          } catch(e) { setSaveMsg("Export failed"); }
+                        }}>📤 Export</button>
+                        <button className="btn btn-danger" style={{padding:"4px 10px",fontSize:11}} onClick={async () => {
+                          if (!confirm(`Delete workflow "${wf.name}"?`)) return;
+                          try {
+                            await fetch(`${API}/workflows/${wf.id}`, {method:"DELETE"});
+                            setSavedWorkflows(p => p.filter(w => w.id !== wf.id));
+                          } catch(e) { setSaveMsg("Delete failed"); }
+                        }}>🗑 Delete</button>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
             </div>
 
             <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:20}}>
@@ -617,6 +669,60 @@ export default function App() {
                 </div>
               </div>
             </div>
+
+            {/* ── Module Output Viewer ── */}
+            {runResults && Object.keys(runResults).length > 0 && (
+              <div style={{marginTop:20}}>
+                <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",marginBottom:12}}>
+                  <div style={{fontSize:11,fontFamily:"'JetBrains Mono'",color:COLORS.textDim,letterSpacing:"0.1em",textTransform:"uppercase"}}>Module Outputs</div>
+                  <div style={{display:"flex",gap:8}}>
+                    {runResults.report && (
+                      <button className="btn btn-ghost" style={{padding:"4px 12px",fontSize:11}} onClick={() => {
+                        const blob = new Blob([runResults.report], {type:"text/markdown"});
+                        const url = URL.createObjectURL(blob);
+                        const a = document.createElement("a");
+                        a.href = url; a.download = `security_report_run_${currentRunId}.md`; a.click();
+                        URL.revokeObjectURL(url);
+                      }}>📥 Download Report</button>
+                    )}
+                    <button className="btn btn-ghost" style={{padding:"4px 12px",fontSize:11}} onClick={() => {
+                      const all = Object.entries(runResults).map(([k,v]) => `# ${k.toUpperCase()}\n\n${v}`).join("\n\n---\n\n");
+                      const blob = new Blob([all], {type:"text/markdown"});
+                      const url = URL.createObjectURL(blob);
+                      const a = document.createElement("a");
+                      a.href = url; a.download = `full_ssdlc_output_run_${currentRunId}.md`; a.click();
+                      URL.revokeObjectURL(url);
+                    }}>📦 Download All</button>
+                  </div>
+                </div>
+                <div className="card" style={{overflow:"hidden"}}>
+                  <div style={{display:"flex",borderBottom:`1px solid ${COLORS.border}`,overflowX:"auto"}}>
+                    {Object.keys(runResults).map(moduleId => {
+                      const meta = allModulesMeta.find(m => m.id === moduleId);
+                      const isActive = viewingOutput === moduleId;
+                      return (
+                        <button key={moduleId} onClick={() => setViewingOutput(moduleId)}
+                          style={{padding:"10px 16px",fontSize:12,fontWeight:700,letterSpacing:"0.04em",textTransform:"uppercase",
+                            cursor:"pointer",border:"none",borderBottom:`2px solid ${isActive ? (meta?.color || COLORS.amber) : "transparent"}`,
+                            background:isActive ? COLORS.surfaceAlt : "transparent",
+                            color:isActive ? (meta?.color || COLORS.amber) : COLORS.textMuted,
+                            fontFamily:"'Barlow Condensed',sans-serif",whiteSpace:"nowrap",transition:"all .15s"
+                          }}>
+                          {meta?.icon || "🔧"} {meta?.name || moduleId}
+                        </button>
+                      );
+                    })}
+                  </div>
+                  {viewingOutput && runResults[viewingOutput] && (
+                    <div style={{padding:16,maxHeight:500,overflow:"auto"}}>
+                      <pre style={{fontFamily:"'JetBrains Mono',monospace",fontSize:12,lineHeight:1.7,color:COLORS.text,whiteSpace:"pre-wrap",wordWrap:"break-word",margin:0}}>
+                        {runResults[viewingOutput]}
+                      </pre>
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
           </div>
         )}
 

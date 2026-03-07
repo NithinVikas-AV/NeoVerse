@@ -35,6 +35,7 @@ from app.utils.logger import get_logger
 from app.core.completion_judge import CompletionJudge
 from app.core.module_registry import ModuleRegistry
 from app.models.workflow_run import RunStatus
+from app.utils.cost_tracker import token_accumulator, format_cost
 
 log = get_logger(__name__)
 
@@ -56,6 +57,11 @@ class ExecutionState:
     logs: list = field(default_factory=list)
     status: str = "running"
     error: str | None = None
+    # Per-module token usage: {module_id: {provider, input_tokens, output_tokens, cost_usd}}
+    module_token_usage: dict = field(default_factory=dict)
+    total_input_tokens: int = 0
+    total_output_tokens: int = 0
+    total_cost_usd: float = 0.0
 
 
 class ExecutionEngine:
@@ -175,9 +181,17 @@ class ExecutionEngine:
 
                 if judgment.passed:
                     state.accumulated_context[module_id] = output
+
+                    # Flush the token accumulator for this module
+                    usage = token_accumulator.flush()
+                    state.module_token_usage[module_id] = usage
+                    state.total_input_tokens += usage["input_tokens"]
+                    state.total_output_tokens += usage["output_tokens"]
+                    state.total_cost_usd += usage["cost_usd"]
+
                     await self._emit_log(
                         "pass",
-                        f"✓ PASS — {judgment.reason}",
+                        f"✓ PASS — {judgment.reason} | tokens: {usage['input_tokens']}+{usage['output_tokens']} | cost: {format_cost(usage['cost_usd'])}",
                         module_id=module_id,
                     )
                     return True

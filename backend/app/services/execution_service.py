@@ -124,6 +124,28 @@ class ExecutionService:
                     run.completed_at = datetime.now(timezone.utc)
                     if state.error:
                         run.error_message = state.error
+
+                    # ── Save cost tracking data from ExecutionState ────────────
+                    run.total_input_tokens = state.total_input_tokens
+                    run.total_output_tokens = state.total_output_tokens
+                    run.estimated_cost_usd = state.total_cost_usd
+
+                    # ── Create ModuleRun records for per-module tracking ───────
+                    for i, mod_cfg in enumerate(workflow_config.get("modules", [])):
+                        mod_id = mod_cfg["id"]
+                        usage = state.module_token_usage.get(mod_id, {})
+                        module_run = ModuleRun(
+                            workflow_run_id=run_id,
+                            module_id=mod_id,
+                            status="complete" if mod_id in state.accumulated_context else "failed",
+                            output=state.accumulated_context.get(mod_id, ""),
+                            llm_provider=usage.get("provider", mod_cfg.get("llm", "")),
+                            retry_count=state.retry_counts.get(mod_id, 0),
+                            input_tokens=usage.get("input_tokens", 0),
+                            output_tokens=usage.get("output_tokens", 0),
+                        )
+                        session.add(module_run)
+
                     await session.commit()
 
         except Exception as e:

@@ -75,3 +75,13 @@ async def export_workflow(workflow_id: int, db: AsyncSession = Depends(get_db)):
     """
     svc = WorkflowService(db)
     return await svc.export_workflow(workflow_id)
+
+
+@router.post("/import", response_model=WorkflowResponse, status_code=201)
+async def import_workflow(payload: dict, db: AsyncSession = Depends(get_db)):
+    """
+    Import workflow from exported JSON.
+    Accepts the JSON produced by the /export endpoint.
+    """
+    svc = WorkflowService(db)
+    return await svc.import_workflow(payload)

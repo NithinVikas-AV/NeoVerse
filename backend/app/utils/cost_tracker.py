@@ -59,3 +59,46 @@ def format_cost(cost_usd: float) -> str:
     if cost_usd < 0.001:
         return "<$0.001"
     return f"${cost_usd:.3f}"
+
+
+# ── Global Token Accumulator ──────────────────────────────────────────────────
+# WHY: Modules call LLM clients internally. The execution engine can't see
+# those calls directly. This accumulator acts as a side-channel: LLM clients
+# report usage here, and the engine flushes it after each module run.
+import threading
+
+
+class TokenAccumulator:
+    """Thread-safe accumulator for token usage from LLM calls."""
+
+    def __init__(self):
+        self._lock = threading.Lock()
+        self._input_tokens = 0
+        self._output_tokens = 0
+        self._provider = ""
+
+    def record(self, provider: str, input_tokens: int, output_tokens: int):
+        """Called by LLM clients after every completion call."""
+        with self._lock:
+            self._input_tokens += input_tokens
+            self._output_tokens += output_tokens
+            self._provider = provider
+
+    def flush(self) -> dict:
+        """Called by execution engine after each module. Returns and resets counts."""
+        with self._lock:
+            data = {
+                "provider": self._provider,
+                "input_tokens": self._input_tokens,
+                "output_tokens": self._output_tokens,
+                "cost_usd": estimate_cost(self._provider, self._input_tokens, self._output_tokens),
+            }
+            self._input_tokens = 0
+            self._output_tokens = 0
+            self._provider = ""
+            return data
+
+
+# Singleton accumulator instance used by all LLM clients and the execution engine
+token_accumulator = TokenAccumulator()
+

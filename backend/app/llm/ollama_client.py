@@ -34,12 +34,14 @@ log = get_logger(__name__)
 class OllamaClient(BaseLLMClient):
     """
     Client for local Ollama inference server.
-    Used by: CompletionJudge only.
+    Used by: CompletionJudge (with judge-specific settings) AND general module execution.
     """
 
-    def __init__(self):
+    def __init__(self, max_tokens: int = 4096, temperature: float = 0.3):
         self.base_url = settings.ollama_base_url
         self.model = settings.ollama_judge_model
+        self.max_tokens = max_tokens
+        self.temperature = temperature
 
     @property
     def provider_name(self) -> str:
@@ -56,24 +58,42 @@ class OllamaClient(BaseLLMClient):
             "prompt": prompt,
             "stream": False,
             "options": {
-                "temperature": 0.1,  # Very low — we want consistent PASS/FAIL
-                "num_predict": 200,  # Judge responses are short
+                "temperature": self.temperature,
+                "num_predict": self.max_tokens,
             },
         }
         if system_prompt:
             payload["system"] = system_prompt
 
-        async with httpx.AsyncClient(timeout=30.0) as client:
+        # Longer timeout for general module use (local models are slower for long outputs)
+        timeout = 30.0 if self.max_tokens <= 300 else 120.0
+
+        async with httpx.AsyncClient(timeout=timeout) as client:
             try:
                 response = await client.post(
                     f"{self.base_url}/api/generate",
                     json=payload,
                 )
                 response.raise_for_status()
-                return response.json().get("response", "")
+                data = response.json()
+                text = data.get("response", "")
+
+                # Report approximate token counts for tracking
+                from app.utils.cost_tracker import token_accumulator
+                input_tok = data.get("prompt_eval_count", len(prompt.split()))
+                output_tok = data.get("eval_count", len(text.split()))
+                token_accumulator.record("ollama", input_tok, output_tok)
+
+                return text
+            except httpx.ConnectError:
+                log.error("ollama_connect_error", url=self.base_url)
+                raise RuntimeError(
+                    f"Cannot connect to Ollama at {self.base_url}. "
+                    f"Make sure Ollama is running (ollama serve) and the URL is correct."
+                )
             except httpx.TimeoutException:
                 log.warning("ollama_timeout", model=self.model)
-                raise RuntimeError("Ollama judge timed out")
+                raise RuntimeError(f"Ollama timed out after {timeout}s")
             except httpx.HTTPStatusError as e:
                 log.error("ollama_http_error", status=e.response.status_code)
                 raise
