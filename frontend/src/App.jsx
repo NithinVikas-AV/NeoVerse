@@ -65,7 +65,7 @@ const StatusBadge = ({ status }) => {
 };
 
 const LogLine = ({ log }) => {
-  const colors = {system:COLORS.amber,info:COLORS.textMuted,llm:COLORS.blue,tool:COLORS.purple,warn:"#ffa657",pass:COLORS.green,fail:COLORS.red,module:COLORS.text,error:COLORS.red};
+  const colors = {system:COLORS.amber,info:COLORS.textMuted,llm:COLORS.blue,tool:COLORS.purple,warn:"#ffa657",pass:COLORS.green,fail:COLORS.red,module:COLORS.text,error:COLORS.red,routing:"#2dd4bf"};
   return (
     <div className="log-line" style={{color:colors[log.type]||COLORS.textMuted}}>
       <span style={{color:COLORS.textDim,flexShrink:0}}>›</span>
@@ -611,7 +611,7 @@ export default function App() {
                         <div>
                           <label style={{fontSize:10,fontFamily:"'JetBrains Mono'",color:COLORS.textDim,letterSpacing:"0.1em",display:"block",marginBottom:4}}>LLM</label>
                           <select className="input-field" style={{fontSize:12,padding:"5px 8px"}} value={mod.config.llm||""} onChange={e=>updateModuleConfig(mod.id,"llm",e.target.value)} disabled={mod.type==="tool"}>
-                            {mod.type!=="tool"&&<><option value="gemini">Gemini Flash</option><option value="groq">Groq LLaMA</option><option value="ollama">Ollama (Local)</option></>}
+                            {mod.type!=="tool"&&<><option value="gemini">Gemini Flash</option><option value="groq">Groq LLaMA</option><option value="ollama">Ollama (Local)</option><option value="auto">🤖 Auto (Smart Routing)</option></>}
                             {mod.type==="tool"&&<option value="">N/A (Tool only)</option>}
                           </select>
                         </div>
@@ -699,6 +699,10 @@ export default function App() {
                     <div className="card" style={{padding:14,borderColor:COLORS.amber,background:"#2d2200"}}>
                       <div style={{fontSize:13,fontFamily:"'JetBrains Mono'",color:COLORS.amber,marginBottom:8}}>⏸ APPROVAL REQUIRED — {pendingApproval.module_id}</div>
                       {pendingApproval.output_preview && <pre style={{fontSize:11,color:COLORS.textMuted,background:COLORS.bg,padding:"8px 12px",borderRadius:4,maxHeight:100,overflow:"auto",whiteSpace:"pre-wrap",margin:"0 0 10px 0"}}>{pendingApproval.output_preview}</pre>}
+                      <div style={{marginBottom:10}}>
+                        <label style={{fontSize:10,fontFamily:"'JetBrains Mono'",color:COLORS.textDim,letterSpacing:"0.1em",display:"block",marginBottom:4}}>REJECTION FEEDBACK (optional)</label>
+                        <textarea className="input-field" rows={2} placeholder="e.g. Add more security requirements, include OWASP top 10…" value={pendingApproval.feedback || ""} onChange={e => setPendingApproval(p => ({...p, feedback: e.target.value}))} style={{fontSize:12,resize:"vertical"}}/>
+                      </div>
                       <div style={{display:"flex",gap:10}}>
                         <button className="btn btn-primary" style={{flex:1,justifyContent:"center"}} onClick={async()=>{
                           await fetch(`${API}/executions/${currentRunId}/approve`,{method:"POST"});
@@ -706,10 +710,11 @@ export default function App() {
                           addLog("pass","✓ Approved — continuing execution",pendingApproval.module_id);
                         }}>✓ Approve & Continue</button>
                         <button className="btn btn-danger" style={{flex:1,justifyContent:"center"}} onClick={async()=>{
-                          await fetch(`${API}/executions/${currentRunId}/reject`,{method:"POST"});
+                          const feedback = pendingApproval.feedback || "";
+                          await fetch(`${API}/executions/${currentRunId}/reject`,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({feedback})});
                           setPendingApproval(null);
-                          addLog("fail","✗ Rejected — stopping workflow",pendingApproval.module_id);
-                        }}>✗ Reject & Stop</button>
+                          addLog("warn",`↻ Rejected — retrying with feedback: ${feedback || "(no feedback)"}`,pendingApproval.module_id);
+                        }}>↻ Reject & Retry</button>
                       </div>
                     </div>
                   )}
