@@ -43,6 +43,7 @@ _run_queues: dict[int, asyncio.Queue] = {}
 # Set by the approve_run API endpoint, awaited by the execution engine.
 _approval_events: dict[int, asyncio.Event] = {}
 _rejection_flags: dict[int, bool] = {}
+_rejection_feedback: dict[int, str] = {}
 
 
 class ExecutionService:
@@ -124,6 +125,7 @@ class ExecutionService:
                 run_id=run_id,
                 approval_events=_approval_events,
                 rejection_flags=_rejection_flags,
+                rejection_feedback=_rejection_feedback,
             )
 
             # Use a fresh independent session — the request session is already closed
@@ -236,9 +238,10 @@ class ExecutionService:
             event.set()
 
     @staticmethod
-    def reject_run(run_id: int):
-        """Signal the execution engine to abort at a human approval gate."""
+    def reject_run(run_id: int, feedback: str = ""):
+        """Signal the execution engine to retry at a human approval gate."""
         _rejection_flags[run_id] = True
+        _rejection_feedback[run_id] = feedback
         event = _approval_events.get(run_id)
         if event:
             event.set()
