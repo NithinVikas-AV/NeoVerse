@@ -1,0 +1,69 @@
+version: "3.9"
+
+services:
+  # ── PostgreSQL ──────────────────────────────────────────────────────────────
+  # Why: Stores workflows, module configs, run history, and results permanently.
+  # Enables audit trails, cost tracking, and run replays.
+  postgres:
+    image: postgres:15-alpine
+    environment:
+      POSTGRES_USER: ssdlc
+      POSTGRES_PASSWORD: ssdlc_pass
+      POSTGRES_DB: ssdlc_db
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    ports:
+      - "5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ssdlc"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  # ── Ollama (local LLM for completion judge) ─────────────────────────────────
+  # Why: The judge model runs LOCALLY — zero API cost for potentially thousands
+  # of validation calls. Ollama serves open-source models via REST API.
+  ollama:
+    image: ollama/ollama:latest
+    volumes:
+      - ollama_data:/root/.ollama
+    ports:
+      - "11434:11434"
+    # Pull llama3 model on startup for the completion judge
+    command: >
+      sh -c "ollama serve & sleep 5 && ollama pull llama3 && wait"
+
+  # ── FastAPI Backend ─────────────────────────────────────────────────────────
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    env_file: .env
+    environment:
+      DATABASE_URL: postgresql+asyncpg://ssdlc:ssdlc_pass@postgres:5432/ssdlc_db
+      OLLAMA_BASE_URL: http://ollama:11434
+    ports:
+      - "8000:8000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    volumes:
+      - ./backend:/app
+    command: sh start.sh
+
+  # ── React Frontend ──────────────────────────────────────────────────────────
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    ports:
+      - "5173:5173"
+    depends_on:
+      - backend
+    volumes:
+      - ./frontend:/app
+      - /app/node_modules
+
+volumes:
+  postgres_data:
+  ollama_data:

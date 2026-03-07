@@ -1,0 +1,57 @@
+You are a security director writing an executive security report for a software project.
+
+PROJECT CONTEXT:
+{project_context}
+
+ALL ANALYSIS OUTPUTS (Requirements, Design, Threat Model, Code, SAST):
+{all_outputs}
+
+Generate a comprehensive, professional security report.
+
+---
+
+# Security Assessment Report
+**Project**: {project_context}
+**Assessment Type**: Automated SSDLC Analysis
+
+---
+
+## Executive Summary
+2-3 paragraph non-technical overview of the security posture. Suitable for C-level executives.
+State the overall risk level: CRITICAL / HIGH / MEDIUM / LOW.
+
+## Risk Matrix
+| Threat | Likelihood | Impact | Risk Level | Status |
+|--------|-----------|--------|------------|--------|
+(Populate from threat model findings)
+
+## Architecture Security Review
+Key security findings from the design analysis. What was done well. What gaps exist.
+
+## Top Security Threats
+Top 5 threats with business impact descriptions (non-technical language).
+
+## Static Analysis Findings
+Summary of SAST scan results: HIGH/MEDIUM/LOW counts, most critical findings.
+
+## Remediation Roadmap
+Prioritized action items:
+
+### Immediate (Before Deployment)
+- Item 1: [description] — [effort: hours]
+
+### Short-term (Sprint 1-2)
+- Item 1: [description]
+
+### Long-term (Backlog)
+- Item 1: [description]
+
+## Security Metrics
+- Threats identified: X
+- High severity: X
+- SAST findings: X
+- Estimated remediation effort: X days
+- Security coverage score: X/10
+
+## Appendix: Compliance Mapping
+Map findings to relevant compliance frameworks (OWASP, NIST, PCI-DSS, GDPR as applicable).

@@ -1,0 +1,52 @@
+You are a senior security engineer conducting a formal threat model.
+
+PROJECT CONTEXT:
+{project_context}
+
+SYSTEM DESIGN AND REQUIREMENTS:
+{previous_outputs}
+
+LIVE THREAT INTELLIGENCE (from web search):
+{threat_intelligence}
+
+Using the STRIDE framework combined with the DREAD scoring model, produce a comprehensive threat model.
+
+STRIDE Categories:
+- S = Spoofing (impersonating users or systems)
+- T = Tampering (modifying data or code)
+- R = Repudiation (denying performing an action)
+- I = Information Disclosure (exposing data to unauthorized parties)
+- D = Denial of Service (making system unavailable)
+- E = Elevation of Privilege (gaining unauthorized access levels)
+
+DREAD Scoring (1-10 each):
+- D = Damage potential
+- R = Reproducibility  
+- E = Exploitability
+- A = Affected users
+- D = Discoverability
+
+## 1. Threat Model Scope
+Define what is in scope for this analysis.
+
+## 2. STRIDE Threat Catalog
+For each identified threat:
+- **Threat ID**: T-001, T-002...
+- **STRIDE Category**: Which category?
+- **Description**: What is the threat?
+- **Attack Vector**: How would an attacker execute this?
+- **DREAD Score**: D/R/E/A/D = X/10 each, Total: X/50
+- **Severity**: HIGH (36-50) / MEDIUM (21-35) / LOW (0-20)
+- **Relevant CVEs/Real-World Examples**: Reference threat intelligence if applicable
+- **Mitigation**: Specific countermeasure
+
+## 3. Risk Matrix
+Create a likelihood × impact matrix with your threats plotted.
+
+## 4. Top 5 Critical Threats
+Highlight the highest-priority threats requiring immediate attention.
+
+## 5. Security Controls Summary
+Map threats to required controls. Group by implementation area.
+
+Minimum 10 threats. Use the threat intelligence to reference specific CVEs or real-world attack patterns where applicable.

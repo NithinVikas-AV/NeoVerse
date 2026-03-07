@@ -1,125 +1,73 @@
-# 🛡️ SecureFlow — AI-Driven Secure SDLC Prototype
+# Agentic SSDLC Workflow Builder
 
-A full-stack prototype demonstrating an AI-assisted Secure SDLC pipeline.
-**Stack:** Python (FastAPI) backend + React (Vite) frontend.
-
----
-
-## Project Structure
-
-```
-secureflow/
-├── backend/                     # Python FastAPI
-│   ├── main.py                  # API entry point
-│   ├── requirements.txt
-│   ├── mock/
-│   │   └── mock_engine.py       # ← Swap mock data for real APIs here
-│   └── pipeline/
-│       ├── orchestrator.py      # Runs all stages in sequence
-│       └── stages/              # One file per SDLC stage
-│           ├── requirement.py
-│           ├── design.py
-│           ├── codegen.py
-│           ├── scanner.py
-│           ├── stride.py
-│           ├── attackpath.py
-│           ├── risk.py
-│           └── gate.py
-│
-└── frontend/                    # React + Vite
-    ├── vite.config.js
-    ├── src/
-    │   ├── api/secureflow.js    # ← All HTTP calls in one place
-    │   ├── hooks/usePipeline.js # Pipeline state management
-    │   ├── components/
-    │   │   ├── Pipeline/        # Sidebar progress tracker
-    │   │   └── stages/          # One component per stage
-    │   └── styles/global.css
-```
-
----
-
-## Quick Start
-
-### 1. Backend
+## Quick Start (Local)
 
 ```bash
+# 1. Set up Python environment
 cd backend
 python -m venv venv
-source venv/bin/activate       # Windows: venv\Scripts\activate
+venv\Scripts\activate        # Windows
+# source venv/bin/activate   # Mac/Linux
+
+# 2. Install dependencies
 pip install -r requirements.txt
-uvicorn main:app --reload --port 8000
+
+# 3. Configure environment
+cp ../.env.example .env
+# Edit .env and add your GEMINI_API_KEY, GROQ_API_KEY, etc.
+
+# 4. Set up database
+# Option A: PostgreSQL (production)
+# Make sure PostgreSQL is running, then:
+alembic upgrade head
+
+# Option B: SQLite (development, no PostgreSQL needed)
+# Change DATABASE_URL in .env to:
+# DATABASE_URL=sqlite+aiosqlite:///./ssdlc.db
+# pip install aiosqlite
+
+# 5. Run the server
+uvicorn main:app --reload
+# → API at http://localhost:8000
+# → Docs at http://localhost:8000/docs
 ```
 
-Backend runs at: http://localhost:8000
-API docs at:     http://localhost:8000/docs
-
-### 2. Frontend
+## Run the Frontend
 
 ```bash
 cd frontend
 npm install
 npm run dev
+# → UI at http://localhost:5173
 ```
 
-Frontend runs at: http://localhost:5173
+## Correct uvicorn commands
 
----
+```bash
+# From backend/ directory:
+uvicorn main:app --reload          ✓
 
-## API Endpoints
+# OR
+uvicorn app.main:app --reload      ✓
 
-| Method | Path | Description |
-|--------|------|-------------|
-| GET | `/health` | Health check |
-| POST | `/api/pipeline/run` | Run full pipeline |
-| POST | `/api/pipeline/stage/{name}` | Run a single stage |
-
-**Example request:**
-```json
-POST /api/pipeline/run
-{ "requirement": "Build a secure login API with JWT authentication" }
+# NOT from project root:
+# uvicorn backend.app.main:app     ✗ (won't find modules)
 ```
 
----
+## What's in the box
 
-## Pipeline Stages
-
-| # | Stage | Description |
-|---|-------|-------------|
-| 1 | Requirement | Parse and identify system components |
-| 2 | Secure Design | Generate architecture diagram + security controls |
-| 3 | Code Generation | Generate secure implementation scaffold |
-| 4 | Security Scanning | Run Semgrep + dependency audit (simulated) |
-| 5 | STRIDE | Map vulnerabilities to STRIDE categories |
-| 6 | Attack Path Analysis | Identify chained exploit paths |
-| 7 | Risk Scoring (DREAD) | Score vulnerabilities by DREAD dimensions |
-| 8 | Deployment Gate | Approve or block deployment |
-
----
-
-## Swapping Mock → Real APIs
-
-All simulated responses live in `backend/mock/mock_engine.py`.
-Each method maps 1-to-1 to a real provider:
-
-| Method | Real Provider |
-|--------|--------------|
-| `generate_architecture()` | Anthropic Claude API |
-| `generate_code()` | Anthropic Claude API |
-| `run_security_scan()` | Semgrep Cloud / pip-audit |
-| `run_stride()` | Claude API (structured output) |
-| `analyse_attack_paths()` | Claude API |
-| `calculate_risk()` | Claude API |
-| `evaluate_gate()` | Rule-based or Claude API |
-
-Replace a method body — no other file changes needed.
-
----
+- **Workflow Builder** — compose SSDLC pipelines from modules
+- **Custom Module Builder** — create your own prompt-based modules
+- **Execution View** — live log streaming from the backend
+- **Architecture Tab** — system diagram and file guide
+- **6 built-in modules**: Requirements → Design → Threat Model → Secure Code → SAST → Report
 
 ## Environment Variables
 
-Create `backend/.env`:
-```
-# For future Anthropic API integration
-ANTHROPIC_API_KEY=sk-ant-...
-```
+| Variable | Required | Description |
+|----------|----------|-------------|
+| `GEMINI_API_KEY` | Yes (for most modules) | Google Generative AI key |
+| `GROQ_API_KEY` | Yes (for SecureCode module) | Groq API key |
+| `TAVILY_API_KEY` | Yes (for Threat Model) | Tavily search key |
+| `DATABASE_URL` | Yes | PostgreSQL or SQLite URL |
+| `OLLAMA_BASE_URL` | No | Ollama server URL (default: http://localhost:11434) |

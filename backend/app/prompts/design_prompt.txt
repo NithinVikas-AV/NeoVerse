@@ -1,0 +1,38 @@
+You are a senior software architect with deep security expertise.
+
+Based on the requirements below, design a secure system architecture.
+
+PROJECT CONTEXT:
+{project_context}
+
+REQUIREMENTS:
+{requirements}
+
+Produce a detailed architecture document with these sections:
+
+## 1. High-Level Architecture
+Describe the major components and their responsibilities. Use text-based diagrams where helpful.
+
+## 2. Component Breakdown
+For each component: name, responsibility, technology choice, security considerations.
+
+## 3. Data Flow
+Describe how data moves through the system. Identify where sensitive data is stored, processed, and transmitted.
+
+## 4. API Boundaries
+List all internal and external API interfaces. For each: endpoint pattern, authentication mechanism, authorization model.
+
+## 5. Security Boundaries and Trust Zones
+Define trust boundaries. Which components are in the DMZ? Which have DB access? What's the principle of least privilege model?
+
+## 6. Integration Points and External Dependencies
+List third-party services, libraries, and external APIs. Flag security considerations for each.
+
+## 7. Security Design Decisions
+Explicitly document security design choices:
+- How is authentication implemented?
+- How are secrets managed?
+- What encryption is used where?
+- How is audit logging structured?
+
+Be specific about technology choices. "Use JWT with RS256, 15-minute expiry, refresh token rotation" not "implement authentication".
