@@ -28,6 +28,7 @@ from app.core.completion_judge import CompletionJudge
 from app.core.module_registry import ModuleRegistry
 from app.models.workflow_run import RunStatus
 from app.utils.cost_tracker import token_accumulator, format_cost
+from app.llm.llm_router import GuardrailBlockError
 
 log = get_logger(__name__)
 
@@ -205,6 +206,22 @@ class ExecutionEngine:
                         f"✗ FAIL — {judgment.reason}",
                         module_id=module_id,
                     )
+
+            except GuardrailBlockError as e:
+                # Surface guardrail blocks clearly in the SSE log
+                await self._emit_log(
+                    "fail",
+                    f"🛡 GUARDRAIL BLOCK in {module_id}: {e}",
+                    module_id=module_id,
+                )
+                log.warning(
+                    "guardrail_blocked_module_execution",
+                    module=module_id,
+                    reason=str(e),
+                )
+                state.status = "failed"
+                state.error = f"Guardrail blocked {module_id}: {e}"
+                return False
 
             except Exception as e:
                 await self._emit_log(

@@ -45,7 +45,7 @@ class DesignModule(BaseModule):
             requirements=requirements,
         )
 
-        client = get_llm_client(llm_provider)
+        client = get_llm_client(llm_provider, module_id=self.module_id)
         output = await client.complete(prompt)
 
         await log_callback("llm", f"← Received: {len(output)} chars", "design")

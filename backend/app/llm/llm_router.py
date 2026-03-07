@@ -1,44 +1,132 @@
 """
-llm_router.py — LLM Provider Router
+llm_router.py — LLM Provider Router  [MODIFIED: Guardrails added]
 
-WHY THIS FILE:
-  Modules need to call different LLM providers based on configuration.
-  The router is a factory that returns the right client for a given
-  provider name string.
+CHANGES FROM ORIGINAL:
+  - get_llm_client() now wraps every client in GuardedLLMClient
+  - GuardedLLMClient intercepts complete() and complete_with_metadata()
+    to run input + output guardrails around every LLM call
+  - Zero changes to GeminiClient / GroqClient / OllamaClient themselves
+  - All existing callers continue to work unchanged
 
-  WHY CENTRALIZE: If we added a new provider (e.g. Anthropic Claude),
-  we'd add it here once and all modules would automatically support it.
-
-  WHY NOT SINGLETON per-provider: Clients may have per-request state
-  or need fresh instances in tests. Factory pattern is safer.
+WHY HERE (not in each client):
+  Centralizing guards in the router means one place to maintain.
+  Adding a new provider (e.g. Anthropic) automatically gets guards.
 """
 
 from app.llm.gemini_client import GeminiClient
 from app.llm.groq_client import GroqClient
 from app.llm.ollama_client import OllamaClient
-from app.llm.base_llm import BaseLLMClient
+from app.llm.base_llm import BaseLLMClient, LLMResponse
+from app.guardrails.input_guardrails import input_guardrail
+from app.guardrails.output_guardrails import output_guardrail
+from app.utils.logger import get_logger
+
+log = get_logger(__name__)
 
 
-def get_llm_client(provider: str | None) -> BaseLLMClient:
+class GuardedLLMClient(BaseLLMClient):
     """
-    Returns the appropriate LLM client for the given provider name.
-    Defaults to Gemini if provider is None or unrecognized.
+    Transparent wrapper around any BaseLLMClient.
+    Applies input guardrails BEFORE and output guardrails AFTER every call.
+
+    Raises GuardrailBlockError if a prompt or output is HIGH-risk.
+    """
+
+    def __init__(self, inner: BaseLLMClient, module_id: str = "unknown"):
+        self._inner = inner
+        self._module_id = module_id
+
+    @property
+    def provider_name(self) -> str:
+        return self._inner.provider_name
+
+    async def complete(self, prompt: str, system_prompt: str = "") -> str:
+        result = await self.complete_with_metadata(prompt, system_prompt)
+        return result.text
+
+    async def complete_with_metadata(
+        self, prompt: str, system_prompt: str = ""
+    ) -> LLMResponse:
+        # ── INPUT GUARDRAIL ───────────────────────────────────────────────────
+        input_check = input_guardrail.validate(prompt, module_id=self._module_id)
+
+        if not input_check.safe:
+            log.warning(
+                "llm_call_blocked_by_input_guardrail",
+                module=self._module_id,
+                level=input_check.risk.level,
+                threats=input_check.threats,
+            )
+            raise GuardrailBlockError(
+                f"[INPUT BLOCKED] {input_check.reason} "
+                f"(risk={input_check.risk.level}, threats={input_check.threats})"
+            )
+
+        # Warn on MEDIUM but proceed
+        if input_check.risk.level == "MEDIUM":
+            log.warning(
+                "llm_call_medium_risk_input",
+                module=self._module_id,
+                threats=input_check.threats,
+            )
+
+        # ── ACTUAL LLM CALL ───────────────────────────────────────────────────
+        response = await self._inner.complete_with_metadata(prompt, system_prompt)
+
+        # ── OUTPUT GUARDRAIL ──────────────────────────────────────────────────
+        output_check = output_guardrail.validate(response.text, module_id=self._module_id)
+
+        if not output_check.safe:
+            log.warning(
+                "llm_output_blocked_by_guardrail",
+                module=self._module_id,
+                level=output_check.risk.level,
+                threats=output_check.threats,
+            )
+            raise GuardrailBlockError(
+                f"[OUTPUT BLOCKED] {output_check.reason} "
+                f"(risk={output_check.risk.level}, threats={output_check.threats})"
+            )
+
+        # Replace text with safe (possibly redacted) version
+        return LLMResponse(
+            text=output_check.safe_output,
+            input_tokens=response.input_tokens,
+            output_tokens=response.output_tokens,
+            model=response.model,
+            provider=response.provider,
+        )
+
+
+class GuardrailBlockError(Exception):
+    """Raised when guardrails block a prompt or output."""
+    pass
+
+
+def get_llm_client(
+    provider: str | None,
+    module_id: str = "unknown",
+) -> BaseLLMClient:
+    """
+    Returns a GuardedLLMClient wrapping the appropriate provider.
 
     Args:
-        provider: "gemini" | "groq" | "ollama" | None
+        provider:  "gemini" | "groq" | "ollama" | None
+        module_id: SDLC module name for audit logging (pass this from execution_engine)
 
     Returns:
-        Initialized LLM client instance
+        GuardedLLMClient — drop-in replacement, same interface as before
     """
     provider = (provider or "gemini").lower()
 
     match provider:
         case "gemini":
-            return GeminiClient()
+            inner = GeminiClient()
         case "groq":
-            return GroqClient()
+            inner = GroqClient()
         case "ollama":
-            return OllamaClient()
+            inner = OllamaClient()
         case _:
-            # Default to Gemini for unknown providers
-            return GeminiClient()
+            inner = GeminiClient()
+
+    return GuardedLLMClient(inner, module_id=module_id)

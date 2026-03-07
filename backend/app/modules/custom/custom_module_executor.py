@@ -65,7 +65,7 @@ class CustomModuleExecutor(BaseModule):
             await log_callback("warn", f"⚠ Unknown placeholder in prompt: {e}", self.module_id)
             prompt = self._record.prompt_template
 
-        client = get_llm_client(provider)
+        client = get_llm_client(provider, module_id=self.module_id)
         output = await client.complete(prompt)
 
         await log_callback("llm", f"← Custom module received: {len(output)} chars", self.module_id)
