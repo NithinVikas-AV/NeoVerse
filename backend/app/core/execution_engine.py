@@ -64,6 +64,7 @@ class ExecutionEngine:
         self._run_id: int | None = None
         self._approval_events: dict | None = None
         self._rejection_flags: dict | None = None
+        self._rejection_feedback: dict | None = None
 
     async def execute(
         self,
@@ -73,6 +74,7 @@ class ExecutionEngine:
         run_id: int | None = None,
         approval_events: dict | None = None,
         rejection_flags: dict | None = None,
+        rejection_feedback: dict | None = None,
     ) -> ExecutionState:
         """
         Main entry point. Runs all modules sequentially with judge gates.
@@ -81,6 +83,7 @@ class ExecutionEngine:
         self._run_id = run_id
         self._approval_events = approval_events
         self._rejection_flags = rejection_flags
+        self._rejection_feedback = rejection_feedback
         state = ExecutionState(project_context=project_context)
 
         await self._emit_log("system", "🚀 Workflow execution started")
@@ -102,10 +105,6 @@ class ExecutionEngine:
             )
 
             if not success:
-                if state.error and "rejected" in state.error.lower():
-                    state.status = "failed"
-                    await self._emit_log("fail", f"✗ Workflow stopped — human rejected module: {module_id}")
-                    return state
                 state.status = "failed"
                 state.error = f"Module {module_id} failed after {max_retries} retries"
                 await self._emit_log("fail", f"✗ Workflow failed at module: {module_id}")
@@ -126,9 +125,11 @@ class ExecutionEngine:
         """
         Runs a single module, evaluates output with judge, retries on FAIL.
         If require_approval is set, pauses for human approval after judge PASS.
+        On human rejection, retries the module with feedback (uses retry slots).
         """
         module_id = module_config["id"]
         module = self.registry.get_module(module_id)
+        feedback_key = f"_human_feedback_{module_id}"
 
         for attempt in range(1, max_retries + 2):  # +2 = initial attempt + N retries
             if attempt > 1:
@@ -155,8 +156,6 @@ class ExecutionEngine:
                 )
 
                 # Flush the token accumulator NOW — before the judge call
-                # WHY: The judge uses Ollama (free). If we flush after the judge,
-                # the accumulator's provider gets overwritten to "ollama" and cost=$0.
                 module_usage = token_accumulator.flush()
 
                 # ── Judge evaluates output ────────────────────────────────────
@@ -178,7 +177,6 @@ class ExecutionEngine:
                 if judgment.passed:
                     state.accumulated_context[module_id] = output
 
-                    # Use the module usage we captured before judge call
                     usage = module_usage
                     state.module_token_usage[module_id] = usage
                     state.total_input_tokens += usage["input_tokens"]
@@ -194,11 +192,32 @@ class ExecutionEngine:
 
                     # ── Human approval gate ───────────────────────────────────
                     if module_config.get("require_approval"):
-                        approved = await self._wait_for_approval(module_id, output)
+                        approved, feedback = await self._wait_for_approval(module_id, output)
                         if not approved:
-                            state.error = f"Module {module_id} rejected by human reviewer"
-                            return False
+                            remaining = max_retries - (attempt - 1)
+                            if remaining <= 0:
+                                # No retries left — fail the module
+                                await self._emit_log(
+                                    "fail",
+                                    f"✗ Rejected by human — no retries remaining for {module_id}",
+                                    module_id=module_id,
+                                )
+                                state.error = f"Module {module_id} rejected — retries exhausted"
+                                return False
 
+                            # Inject human feedback into context for the retry
+                            state.accumulated_context[feedback_key] = feedback
+                            await self._emit_log(
+                                "warn",
+                                f"↻ Rejected by human — retrying with feedback ({remaining} retries left): {feedback[:120]}…",
+                                module_id=module_id,
+                            )
+                            # Clear the stored output so the retry overwrites it
+                            state.accumulated_context.pop(module_id, None)
+                            continue  # next iteration of the retry loop
+
+                    # Clean up any leftover feedback key on success
+                    state.accumulated_context.pop(feedback_key, None)
                     return True
                 else:
                     await self._emit_log(
@@ -208,7 +227,6 @@ class ExecutionEngine:
                     )
 
             except GuardrailBlockError as e:
-                # Surface guardrail blocks clearly in the SSE log
                 await self._emit_log(
                     "fail",
                     f"🛡 GUARDRAIL BLOCK in {module_id}: {e}",
@@ -233,13 +251,13 @@ class ExecutionEngine:
 
         return False  # All retries exhausted
 
-    async def _wait_for_approval(self, module_id: str, output: str) -> bool:
+    async def _wait_for_approval(self, module_id: str, output: str) -> tuple[bool, str]:
         """
         Pause execution and wait for human approval via SSE.
-        Returns True if approved, False if rejected.
+        Returns (True, "") if approved, (False, feedback) if rejected.
         """
         if not self._run_id or self._approval_events is None:
-            return True  # No approval mechanism available, auto-approve
+            return True, ""  # No approval mechanism available, auto-approve
 
         await self._emit_log(
             "system",
@@ -269,11 +287,18 @@ class ExecutionEngine:
 
         # Check if rejected
         if self._rejection_flags and self._rejection_flags.pop(self._run_id, False):
-            await self._emit_log("fail", f"✗ REJECTED by human reviewer", module_id=module_id)
-            return False
+            feedback = ""
+            if self._rejection_feedback:
+                feedback = self._rejection_feedback.pop(self._run_id, "")
+            await self._emit_log(
+                "fail",
+                f"✗ REJECTED by human reviewer" + (f" — feedback: {feedback[:100]}" if feedback else ""),
+                module_id=module_id,
+            )
+            return False, feedback
 
         await self._emit_log("pass", f"✓ APPROVED by human reviewer", module_id=module_id)
-        return True
+        return True, ""
 
     async def _emit_log(
         self,
