@@ -112,7 +112,8 @@ async def approve_run(run_id: int):
 
 
 @router.post("/{run_id}/reject", status_code=202)
-async def reject_run(run_id: int):
-    """Human rejection: signal the execution engine to abort."""
-    ExecutionService.reject_run(run_id)
+async def reject_run(run_id: int, body: dict | None = None):
+    """Human rejection: signal the execution engine to retry with feedback."""
+    feedback = (body or {}).get("feedback", "")
+    ExecutionService.reject_run(run_id, feedback=feedback)
     return {"status": "rejected"}
