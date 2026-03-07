@@ -50,11 +50,19 @@ async def init_db():
         await conn.run_sync(Base.metadata.create_all)
 
     # ── Lightweight migrations (add columns that create_all won't add) ────────
+    # WHY separate transactions: In PostgreSQL, a failed statement aborts the
+    # entire transaction. Each ALTER must be in its own begin() block so a
+    # "column already exists" error on one doesn't prevent the rest from running.
     from sqlalchemy import text
-    async with engine.begin() as conn:
+    migration_sqls = [
+        "ALTER TABLE workflow_modules ADD COLUMN require_approval BOOLEAN DEFAULT FALSE",
+        "ALTER TABLE workflow_runs ADD COLUMN security_score FLOAT",
+        "ALTER TABLE workflow_runs ADD COLUMN accuracy_score FLOAT",
+        "ALTER TABLE workflow_runs ADD COLUMN semgrep_results JSON",
+    ]
+    for sql in migration_sqls:
         try:
-            await conn.execute(text(
-                "ALTER TABLE workflow_modules ADD COLUMN require_approval BOOLEAN DEFAULT FALSE"
-            ))
+            async with engine.begin() as conn:
+                await conn.execute(text(sql))
         except Exception:
             pass  # Column already exists

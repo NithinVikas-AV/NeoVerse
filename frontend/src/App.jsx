@@ -39,6 +39,11 @@ const STYLES = `
   .module-card:hover{border-color:${COLORS.borderBright}} .module-card.selected{border-color:${COLORS.amber};box-shadow:0 0 0 1px ${COLORS.amber}33}
   .log-line{font-family:'JetBrains Mono',monospace;font-size:12px;line-height:1.6;animation:stream-in .1s ease both;display:flex;gap:10px}
   .cursor-blink{animation:blink 1s step-end infinite}
+  .sidebar{background:${COLORS.surface};border-right:1px solid ${COLORS.border};height:calc(100vh - 52px);overflow-y:auto;position:sticky;top:52px;padding:16px}
+  .sidebar-item{padding:10px 12px;border-radius:6px;cursor:pointer;transition:all .15s;border:1px solid transparent}
+  .sidebar-item:hover{background:${COLORS.surfaceAlt};border-color:${COLORS.borderBright}}
+  .sidebar-item.active{border-color:${COLORS.amber};background:${COLORS.amber}0d}
+  .score-gauge{display:flex;flex-direction:column;align-items:center;gap:4px;flex:1;padding:16px 12px;border-radius:6px;background:${COLORS.surfaceAlt};border:1px solid ${COLORS.border}}
 `;
 
 // ─── BUILT-IN MODULE DEFINITIONS (UI metadata only) ──────────────────────────
@@ -289,6 +294,9 @@ export default function App() {
                   cost: totalCost,
                   status: finalRun.status,
                   moduleCount: selectedModules.length,
+                  securityScore: finalRun.security_score,
+                  accuracyScore: finalRun.accuracy_score,
+                  semgrepResults: finalRun.semgrep_results,
                 });
                 if (finalRun.results) {
                   setRunResults(finalRun.results);
@@ -449,39 +457,16 @@ export default function App() {
 
         {/* ── BUILDER TAB ── */}
         {tab === "builder" && (
-          <div style={{maxWidth:1100,margin:"0 auto",padding:"24px"}}>
-            <div className="card" style={{padding:20,marginBottom:20}}>
-              <div style={{fontSize:11,fontFamily:"'JetBrains Mono'",color:COLORS.textDim,letterSpacing:"0.1em",textTransform:"uppercase",marginBottom:12}}>Workflow Configuration</div>
-              <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:16,marginBottom:16}}>
-                <div>
-                  <label style={{fontSize:12,color:COLORS.textMuted,display:"block",marginBottom:6}}>WORKFLOW NAME</label>
-                  <input className="input-field" value={workflowName} onChange={e=>setWorkflowName(e.target.value)}/>
-                </div>
-                <div>
-                  <label style={{fontSize:12,color:COLORS.textMuted,display:"block",marginBottom:6}}>COMPLETION JUDGE</label>
-                  <select className="input-field"><option>Ollama (Local — Free)</option><option>Gemini Flash</option></select>
-                </div>
+          <div style={{display:"flex",minHeight:"calc(100vh - 52px)"}}>
+            {/* ── Left Sidebar: Saved Workflows ── */}
+            <div className="sidebar" style={{width:280,minWidth:280,flexShrink:0}}>
+              <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",marginBottom:16}}>
+                <div style={{fontSize:11,fontFamily:"'JetBrains Mono'",color:COLORS.textDim,letterSpacing:"0.1em",textTransform:"uppercase"}}>Saved Workflows</div>
+                <span className="badge" style={{background:COLORS.amber+'22',color:COLORS.amber}}>{savedWorkflows.length}</span>
               </div>
-              <div style={{marginBottom:16}}>
-                <label style={{fontSize:12,color:COLORS.textMuted,display:"block",marginBottom:6}}>PROJECT INPUT (sent to first module)</label>
-                <textarea className="input-field" rows={3} value={projectInput} onChange={e=>setProjectInput(e.target.value)} style={{resize:"vertical"}}/>
-              </div>
-              <div style={{display:"flex",gap:10,alignItems:"center",flexWrap:"wrap"}}>
-                <button className="btn btn-ghost" onClick={saveWorkflow} disabled={saving||backendStatus!=="connected"}>
-                  {saving ? "Saving..." : "💾 Save Workflow"}
-                </button>
-                <label style={{display:"flex",alignItems:"center",gap:6,cursor:"pointer",fontSize:12,fontFamily:"'JetBrains Mono'",color:notifyOnComplete?COLORS.green:COLORS.textMuted}}>
-                  <input type="checkbox" checked={notifyOnComplete} onChange={async(e)=>{
-                    if(e.target.checked && Notification.permission!=="granted"){
-                      const perm = await Notification.requestPermission();
-                      if(perm!=="granted"){setNotifyOnComplete(false);return;}
-                    }
-                    setNotifyOnComplete(e.target.checked);
-                  }} style={{accentColor:COLORS.green}}/>
-                  🔔 NOTIFY ON COMPLETE
-                </label>
-                <button className="btn btn-ghost" onClick={() => document.getElementById("import-wf-input").click()} disabled={backendStatus!=="connected"}>
-                  📂 Import JSON
+              <div style={{display:"flex",gap:6,marginBottom:12}}>
+                <button className="btn btn-ghost" style={{flex:1,padding:"6px 8px",fontSize:11,justifyContent:"center"}} onClick={() => document.getElementById("import-wf-input").click()} disabled={backendStatus!=="connected"}>
+                  📂 Import
                 </button>
                 <input id="import-wf-input" type="file" accept=".json" style={{display:"none"}} onChange={async (e) => {
                   const file = e.target.files?.[0];
@@ -500,147 +485,191 @@ export default function App() {
                   } catch(err) { setSaveMsg(`Import failed: ${err.message}`); }
                   e.target.value = "";
                 }}/>
-                {saveMsg && <span style={{fontSize:13,color:saveMsg.includes("failed")?COLORS.red:COLORS.green,fontFamily:"'JetBrains Mono'"}}>{saveMsg}</span>}
               </div>
-              {savedWorkflows.length > 0 && (
-                <div style={{marginTop:12}}>
-                  <div style={{fontSize:11,fontFamily:"'JetBrains Mono'",color:COLORS.textDim,letterSpacing:"0.1em",textTransform:"uppercase",marginBottom:8}}>Saved Workflows</div>
-                  <div style={{display:"flex",flexDirection:"column",gap:6}}>
-                    {savedWorkflows.map(wf => (
-                      <div key={wf.id} className="card" style={{padding:"8px 12px",display:"flex",alignItems:"center",gap:10}}>
-                        <span style={{fontSize:11,fontFamily:"'JetBrains Mono'",color:COLORS.textDim}}>#{wf.id}</span>
-                        <span style={{flex:1,fontSize:14,fontWeight:600}}>{wf.name}</span>
-                        <span style={{fontSize:11,color:COLORS.textMuted}}>{wf.modules?.length || 0} modules</span>
-                        <button className="btn btn-ghost" style={{padding:"4px 10px",fontSize:11}} onClick={() => {
-                          setWorkflowName(wf.name);
-                          setSelectedModules(wf.modules.map(m => ({id:m.module_id,llm:m.llm_provider,retries:m.retry_limit,completion_criteria:m.completion_criteria||"",require_approval:m.require_approval||false})));
-                        }}>Load</button>
-                        <button className="btn btn-ghost" style={{padding:"4px 10px",fontSize:11}} onClick={async () => {
-                          try {
-                            const res = await fetch(`${API}/workflows/${wf.id}/export`);
-                            const data = await res.json();
-                            const blob = new Blob([JSON.stringify(data, null, 2)], {type:"application/json"});
-                            const url = URL.createObjectURL(blob);
-                            const a = document.createElement("a");
-                            a.href = url; a.download = `workflow_${wf.name.replace(/\s+/g,"_")}.json`; a.click();
-                            URL.revokeObjectURL(url);
-                          } catch(e) { setSaveMsg("Export failed"); }
-                        }}>📤 Export</button>
-                        <button className="btn btn-danger" style={{padding:"4px 10px",fontSize:11}} onClick={async () => {
-                          if (!confirm(`Delete workflow "${wf.name}"?`)) return;
-                          try {
-                            await fetch(`${API}/workflows/${wf.id}`, {method:"DELETE"});
-                            setSavedWorkflows(p => p.filter(w => w.id !== wf.id));
-                          } catch(e) { setSaveMsg("Delete failed"); }
-                        }}>🗑 Delete</button>
-                      </div>
-                    ))}
-                  </div>
+              {saveMsg && <div style={{fontSize:11,color:saveMsg.includes("failed")?COLORS.red:COLORS.green,fontFamily:"'JetBrains Mono'",marginBottom:8,padding:"4px 8px",borderRadius:4,background:saveMsg.includes("failed")?COLORS.red+'11':COLORS.green+'11'}}>{saveMsg}</div>}
+              {savedWorkflows.length === 0 ? (
+                <div style={{padding:"24px 12px",textAlign:"center"}}>
+                  <div style={{fontSize:28,marginBottom:8,opacity:0.4}}>📁</div>
+                  <div style={{fontSize:12,color:COLORS.textDim,lineHeight:1.5}}>No saved workflows yet.<br/>Build a pipeline and click Save.</div>
                 </div>
-              )}
-            </div>
-
-            <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:20}}>
-              {/* Module Library */}
-              <div>
-                <div style={{fontSize:11,fontFamily:"'JetBrains Mono'",color:COLORS.textDim,letterSpacing:"0.1em",textTransform:"uppercase",marginBottom:12}}>Module Library</div>
-                <div style={{display:"flex",flexDirection:"column",gap:8}}>
-                  {allModulesMeta.map(mod => {
-                    const isSelected = !!selectedModules.find(m => m.id === mod.id);
-                    const isExpanded = expandedModule === mod.id;
-                    return (
-                      <div key={mod.id} className={`module-card ${isSelected?"selected":""}`} style={{overflow:"hidden"}}>
-                        <div style={{padding:"12px 16px",display:"flex",alignItems:"center",gap:12,cursor:"pointer"}} onClick={()=>setExpandedModule(isExpanded?null:mod.id)}>
-                          <span style={{fontSize:20}}>{mod.icon}</span>
-                          <div style={{flex:1,minWidth:0}}>
-                            <div style={{display:"flex",alignItems:"center",gap:8,marginBottom:2}}>
-                              <span style={{fontSize:15,fontWeight:700,color:isSelected?mod.color:COLORS.text}}>{mod.name}</span>
-                              <StatusBadge status={mod.type}/>
-                            </div>
-                            <div style={{fontSize:12,color:COLORS.textMuted}}>{mod.description}</div>
-                          </div>
-                          <button className={isSelected?"btn btn-danger":"btn btn-primary"} style={{flexShrink:0,padding:"6px 12px",fontSize:12}}
-                            onClick={e=>{e.stopPropagation();toggleModule(mod.id);}}>
-                            {isSelected?"Remove":"+ Add"}
-                          </button>
+              ) : (
+                <div style={{display:"flex",flexDirection:"column",gap:4}}>
+                  {savedWorkflows.map(wf => (
+                    <div key={wf.id} className="sidebar-item" onClick={() => {
+                      setWorkflowName(wf.name);
+                      setSelectedModules(wf.modules.map(m => ({id:m.module_id,llm:m.llm_provider,retries:m.retry_limit,completion_criteria:m.completion_criteria||"",require_approval:m.require_approval||false})));
+                    }}>
+                      <div style={{display:"flex",alignItems:"center",gap:6,marginBottom:4}}>
+                        <span style={{fontSize:13,fontWeight:700,color:COLORS.text,flex:1,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{wf.name}</span>
+                      </div>
+                      <div style={{display:"flex",alignItems:"center",gap:6}}>
+                        <span style={{fontSize:10,fontFamily:"'JetBrains Mono'",color:COLORS.textDim}}>#{wf.id} · {wf.modules?.length || 0} modules</span>
+                        <div style={{marginLeft:"auto",display:"flex",gap:4}}>
+                          <button style={{background:"none",border:"none",cursor:"pointer",fontSize:12,padding:"2px 4px",borderRadius:3,color:COLORS.textMuted,transition:"color .15s"}} title="Export" onClick={async (e) => {
+                            e.stopPropagation();
+                            try {
+                              const res = await fetch(`${API}/workflows/${wf.id}/export`);
+                              const data = await res.json();
+                              const blob = new Blob([JSON.stringify(data, null, 2)], {type:"application/json"});
+                              const url = URL.createObjectURL(blob);
+                              const a = document.createElement("a");
+                              a.href = url; a.download = `workflow_${wf.name.replace(/\s+/g,"_")}.json`; a.click();
+                              URL.revokeObjectURL(url);
+                            } catch(e) { setSaveMsg("Export failed"); }
+                          }}>📤</button>
+                          <button style={{background:"none",border:"none",cursor:"pointer",fontSize:12,padding:"2px 4px",borderRadius:3,color:COLORS.red,opacity:0.6,transition:"opacity .15s"}} title="Delete" onClick={async (e) => {
+                            e.stopPropagation();
+                            if (!confirm(`Delete workflow "${wf.name}"?`)) return;
+                            try {
+                              await fetch(`${API}/workflows/${wf.id}`, {method:"DELETE"});
+                              setSavedWorkflows(p => p.filter(w => w.id !== wf.id));
+                            } catch(e) { setSaveMsg("Delete failed"); }
+                          }}>🗑</button>
                         </div>
-                        {isExpanded && mod.what && (
-                          <div style={{padding:"0 16px 16px",borderTop:`1px solid ${COLORS.border}`,animation:"slide-in .15s ease"}}>
-                            <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:12,marginTop:12}}>
-                              <div>
-                                <div style={{fontSize:10,fontFamily:"'JetBrains Mono'",color:COLORS.textDim,letterSpacing:"0.1em",marginBottom:6}}>WHAT IT DOES</div>
-                                <p style={{fontSize:12,color:COLORS.textMuted,lineHeight:1.5}}>{mod.what}</p>
-                              </div>
-                              <div>
-                                <div style={{fontSize:10,fontFamily:"'JetBrains Mono'",color:COLORS.textDim,letterSpacing:"0.1em",marginBottom:6}}>WHY IT EXISTS</div>
-                                <p style={{fontSize:12,color:COLORS.textMuted,lineHeight:1.5}}>{mod.why}</p>
-                              </div>
-                            </div>
-                          </div>
-                        )}
-                      </div>
-                    );
-                  })}
-                  <button className="btn btn-ghost" style={{justifyContent:"center",marginTop:4}} onClick={()=>setTab("custom")}>
-                    + Create Custom Module
-                  </button>
-                </div>
-              </div>
-
-              {/* Pipeline */}
-              <div>
-                <div style={{fontSize:11,fontFamily:"'JetBrains Mono'",color:COLORS.textDim,letterSpacing:"0.1em",textTransform:"uppercase",marginBottom:12}}>
-                  Pipeline ({selectedModules.length} modules)
-                </div>
-                {orderedSelected.length === 0 && (
-                  <div className="card" style={{padding:32,textAlign:"center"}}>
-                    <div style={{fontSize:32,marginBottom:8}}>🔧</div>
-                    <div style={{color:COLORS.textMuted,fontSize:14}}>Add modules from the library</div>
-                  </div>
-                )}
-                <div style={{display:"flex",flexDirection:"column",gap:8}}>
-                  {orderedSelected.map((mod,i) => (
-                    <div key={mod.id} className="card" style={{padding:"12px 16px",borderLeft:`3px solid ${mod.color}`}}>
-                      <div style={{display:"flex",alignItems:"center",gap:10,marginBottom:8}}>
-                        <span style={{fontFamily:"'JetBrains Mono'",fontSize:11,color:COLORS.textDim,width:16}}>{i+1}.</span>
-                        <span style={{fontSize:16}}>{mod.icon}</span>
-                        <span style={{fontWeight:700,fontSize:14,color:mod.color,flex:1}}>{mod.name}</span>
-                        <StatusBadge status={mod.type}/>
-                      </div>
-                      <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:8,paddingLeft:26}}>
-                        <div>
-                          <label style={{fontSize:10,fontFamily:"'JetBrains Mono'",color:COLORS.textDim,letterSpacing:"0.1em",display:"block",marginBottom:4}}>LLM</label>
-                          <select className="input-field" style={{fontSize:12,padding:"5px 8px"}} value={mod.config.llm||""} onChange={e=>updateModuleConfig(mod.id,"llm",e.target.value)} disabled={mod.type==="tool"}>
-                            {mod.type!=="tool"&&<><option value="gemini">Gemini Flash</option><option value="groq">Groq LLaMA</option><option value="ollama">Ollama (Local)</option><option value="auto">🤖 Auto (Smart Routing)</option></>}
-                            {mod.type==="tool"&&<option value="">N/A (Tool only)</option>}
-                          </select>
-                        </div>
-                        <div>
-                          <label style={{fontSize:10,fontFamily:"'JetBrains Mono'",color:COLORS.textDim,letterSpacing:"0.1em",display:"block",marginBottom:4}}>RETRIES</label>
-                          <select className="input-field" style={{fontSize:12,padding:"5px 8px"}} value={mod.config.retries} onChange={e=>updateModuleConfig(mod.id,"retries",Number(e.target.value))}>
-                            {[1,2,3,5].map(n=><option key={n} value={n}>{n}</option>)}
-                          </select>
-                        </div>
-                      </div>
-                      <div style={{paddingLeft:26,marginTop:8}}>
-                        <label style={{fontSize:10,fontFamily:"'JetBrains Mono'",color:COLORS.textDim,letterSpacing:"0.1em",display:"block",marginBottom:4}}>COMPLETION CRITERIA</label>
-                        <input className="input-field" style={{fontSize:12,padding:"5px 8px"}} placeholder={mod.defaultCriteria || "Output must be complete, coherent, and directly address the task."} value={mod.config.completion_criteria||""} onChange={e=>updateModuleConfig(mod.id,"completion_criteria",e.target.value)}/>
-                      </div>
-                      <div style={{paddingLeft:26,marginTop:8,display:"flex",alignItems:"center",gap:8}}>
-                        <label style={{fontSize:10,fontFamily:"'JetBrains Mono'",color:COLORS.textDim,letterSpacing:"0.1em",cursor:"pointer",display:"flex",alignItems:"center",gap:6}}>
-                          <input type="checkbox" checked={mod.config.require_approval||false} onChange={e=>updateModuleConfig(mod.id,"require_approval",e.target.checked)} style={{accentColor:COLORS.amber}}/>
-                          REQUIRE HUMAN APPROVAL
-                        </label>
                       </div>
                     </div>
                   ))}
                 </div>
-                {orderedSelected.length > 0 && (
-                  <button className="btn btn-primary" style={{width:"100%",marginTop:16,padding:"12px",fontSize:15,justifyContent:"center"}} onClick={startRun} disabled={running}>
-                    {running?"⟳ Running...":"▶ Execute Workflow"}
+              )}
+            </div>
+
+            {/* ── Main Content Area ── */}
+            <div style={{flex:1,padding:"24px",maxWidth:1100,margin:"0 auto"}}>
+              <div className="card" style={{padding:20,marginBottom:20}}>
+                <div style={{fontSize:11,fontFamily:"'JetBrains Mono'",color:COLORS.textDim,letterSpacing:"0.1em",textTransform:"uppercase",marginBottom:12}}>Workflow Configuration</div>
+                <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:16,marginBottom:16}}>
+                  <div>
+                    <label style={{fontSize:12,color:COLORS.textMuted,display:"block",marginBottom:6}}>WORKFLOW NAME</label>
+                    <input className="input-field" value={workflowName} onChange={e=>setWorkflowName(e.target.value)}/>
+                  </div>
+                  <div>
+                    <label style={{fontSize:12,color:COLORS.textMuted,display:"block",marginBottom:6}}>COMPLETION JUDGE</label>
+                    <select className="input-field"><option>Ollama (Local — Free)</option><option>Gemini Flash</option></select>
+                  </div>
+                </div>
+                <div style={{marginBottom:16}}>
+                  <label style={{fontSize:12,color:COLORS.textMuted,display:"block",marginBottom:6}}>PROJECT INPUT (sent to first module)</label>
+                  <textarea className="input-field" rows={3} value={projectInput} onChange={e=>setProjectInput(e.target.value)} style={{resize:"vertical"}}/>
+                </div>
+                <div style={{display:"flex",gap:10,alignItems:"center",flexWrap:"wrap"}}>
+                  <button className="btn btn-ghost" onClick={saveWorkflow} disabled={saving||backendStatus!=="connected"}>
+                    {saving ? "Saving..." : "💾 Save Workflow"}
                   </button>
-                )}
-                {runError && <div style={{marginTop:10,padding:"8px 12px",background:"#3d0f0a",border:`1px solid ${COLORS.red}44`,borderRadius:4,color:COLORS.red,fontSize:13}}>{runError}</div>}
+                  <label style={{display:"flex",alignItems:"center",gap:6,cursor:"pointer",fontSize:12,fontFamily:"'JetBrains Mono'",color:notifyOnComplete?COLORS.green:COLORS.textMuted}}>
+                    <input type="checkbox" checked={notifyOnComplete} onChange={async(e)=>{
+                      if(e.target.checked && Notification.permission!=="granted"){
+                        const perm = await Notification.requestPermission();
+                        if(perm!=="granted"){setNotifyOnComplete(false);return;}
+                      }
+                      setNotifyOnComplete(e.target.checked);
+                    }} style={{accentColor:COLORS.green}}/>
+                    🔔 NOTIFY ON COMPLETE
+                  </label>
+                </div>
+              </div>
+
+              <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:20}}>
+                {/* Module Library */}
+                <div>
+                  <div style={{fontSize:11,fontFamily:"'JetBrains Mono'",color:COLORS.textDim,letterSpacing:"0.1em",textTransform:"uppercase",marginBottom:12}}>Module Library</div>
+                  <div style={{display:"flex",flexDirection:"column",gap:8}}>
+                    {allModulesMeta.map(mod => {
+                      const isSelected = !!selectedModules.find(m => m.id === mod.id);
+                      const isExpanded = expandedModule === mod.id;
+                      return (
+                        <div key={mod.id} className={`module-card ${isSelected?"selected":""}`} style={{overflow:"hidden"}}>
+                          <div style={{padding:"12px 16px",display:"flex",alignItems:"center",gap:12,cursor:"pointer"}} onClick={()=>setExpandedModule(isExpanded?null:mod.id)}>
+                            <span style={{fontSize:20}}>{mod.icon}</span>
+                            <div style={{flex:1,minWidth:0}}>
+                              <div style={{display:"flex",alignItems:"center",gap:8,marginBottom:2}}>
+                                <span style={{fontSize:15,fontWeight:700,color:isSelected?mod.color:COLORS.text}}>{mod.name}</span>
+                                <StatusBadge status={mod.type}/>
+                              </div>
+                              <div style={{fontSize:12,color:COLORS.textMuted}}>{mod.description}</div>
+                            </div>
+                            <button className={isSelected?"btn btn-danger":"btn btn-primary"} style={{flexShrink:0,padding:"6px 12px",fontSize:12}}
+                              onClick={e=>{e.stopPropagation();toggleModule(mod.id);}}>
+                              {isSelected?"Remove":"+ Add"}
+                            </button>
+                          </div>
+                          {isExpanded && mod.what && (
+                            <div style={{padding:"0 16px 16px",borderTop:`1px solid ${COLORS.border}`,animation:"slide-in .15s ease"}}>
+                              <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:12,marginTop:12}}>
+                                <div>
+                                  <div style={{fontSize:10,fontFamily:"'JetBrains Mono'",color:COLORS.textDim,letterSpacing:"0.1em",marginBottom:6}}>WHAT IT DOES</div>
+                                  <p style={{fontSize:12,color:COLORS.textMuted,lineHeight:1.5}}>{mod.what}</p>
+                                </div>
+                                <div>
+                                  <div style={{fontSize:10,fontFamily:"'JetBrains Mono'",color:COLORS.textDim,letterSpacing:"0.1em",marginBottom:6}}>WHY IT EXISTS</div>
+                                  <p style={{fontSize:12,color:COLORS.textMuted,lineHeight:1.5}}>{mod.why}</p>
+                                </div>
+                              </div>
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                    <button className="btn btn-ghost" style={{justifyContent:"center",marginTop:4}} onClick={()=>setTab("custom")}>
+                      + Create Custom Module
+                    </button>
+                  </div>
+                </div>
+
+                {/* Pipeline */}
+                <div>
+                  <div style={{fontSize:11,fontFamily:"'JetBrains Mono'",color:COLORS.textDim,letterSpacing:"0.1em",textTransform:"uppercase",marginBottom:12}}>
+                    Pipeline ({selectedModules.length} modules)
+                  </div>
+                  {orderedSelected.length === 0 && (
+                    <div className="card" style={{padding:32,textAlign:"center"}}>
+                      <div style={{fontSize:32,marginBottom:8}}>🔧</div>
+                      <div style={{color:COLORS.textMuted,fontSize:14}}>Add modules from the library</div>
+                    </div>
+                  )}
+                  <div style={{display:"flex",flexDirection:"column",gap:8}}>
+                    {orderedSelected.map((mod,i) => (
+                      <div key={mod.id} className="card" style={{padding:"12px 16px",borderLeft:`3px solid ${mod.color}`}}>
+                        <div style={{display:"flex",alignItems:"center",gap:10,marginBottom:8}}>
+                          <span style={{fontFamily:"'JetBrains Mono'",fontSize:11,color:COLORS.textDim,width:16}}>{i+1}.</span>
+                          <span style={{fontSize:16}}>{mod.icon}</span>
+                          <span style={{fontWeight:700,fontSize:14,color:mod.color,flex:1}}>{mod.name}</span>
+                          <StatusBadge status={mod.type}/>
+                        </div>
+                        <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:8,paddingLeft:26}}>
+                          <div>
+                            <label style={{fontSize:10,fontFamily:"'JetBrains Mono'",color:COLORS.textDim,letterSpacing:"0.1em",display:"block",marginBottom:4}}>LLM</label>
+                            <select className="input-field" style={{fontSize:12,padding:"5px 8px"}} value={mod.config.llm||""} onChange={e=>updateModuleConfig(mod.id,"llm",e.target.value)} disabled={mod.type==="tool"}>
+                              {mod.type!=="tool"&&<><option value="gemini">Gemini Flash</option><option value="groq">Groq LLaMA</option><option value="ollama">Ollama (Local)</option><option value="auto">🤖 Auto (Smart Routing)</option></>}
+                              {mod.type==="tool"&&<option value="">N/A (Tool only)</option>}
+                            </select>
+                          </div>
+                          <div>
+                            <label style={{fontSize:10,fontFamily:"'JetBrains Mono'",color:COLORS.textDim,letterSpacing:"0.1em",display:"block",marginBottom:4}}>RETRIES</label>
+                            <select className="input-field" style={{fontSize:12,padding:"5px 8px"}} value={mod.config.retries} onChange={e=>updateModuleConfig(mod.id,"retries",Number(e.target.value))}>
+                              {[1,2,3,5].map(n=><option key={n} value={n}>{n}</option>)}
+                            </select>
+                          </div>
+                        </div>
+                        <div style={{paddingLeft:26,marginTop:8}}>
+                          <label style={{fontSize:10,fontFamily:"'JetBrains Mono'",color:COLORS.textDim,letterSpacing:"0.1em",display:"block",marginBottom:4}}>COMPLETION CRITERIA</label>
+                          <input className="input-field" style={{fontSize:12,padding:"5px 8px"}} placeholder={mod.defaultCriteria || "Output must be complete, coherent, and directly address the task."} value={mod.config.completion_criteria||""} onChange={e=>updateModuleConfig(mod.id,"completion_criteria",e.target.value)}/>
+                        </div>
+                        <div style={{paddingLeft:26,marginTop:8,display:"flex",alignItems:"center",gap:8}}>
+                          <label style={{fontSize:10,fontFamily:"'JetBrains Mono'",color:COLORS.textDim,letterSpacing:"0.1em",cursor:"pointer",display:"flex",alignItems:"center",gap:6}}>
+                            <input type="checkbox" checked={mod.config.require_approval||false} onChange={e=>updateModuleConfig(mod.id,"require_approval",e.target.checked)} style={{accentColor:COLORS.amber}}/>
+                            REQUIRE HUMAN APPROVAL
+                          </label>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                  {orderedSelected.length > 0 && (
+                    <button className="btn btn-primary" style={{width:"100%",marginTop:16,padding:"12px",fontSize:15,justifyContent:"center"}} onClick={startRun} disabled={running}>
+                      {running?"⟳ Running...":"▶ Execute Workflow"}
+                    </button>
+                  )}
+                  {runError && <div style={{marginTop:10,padding:"8px 12px",background:"#3d0f0a",border:`1px solid ${COLORS.red}44`,borderRadius:4,color:COLORS.red,fontSize:13}}>{runError}</div>}
+                </div>
               </div>
             </div>
           </div>
@@ -700,8 +729,8 @@ export default function App() {
                       <div style={{fontSize:13,fontFamily:"'JetBrains Mono'",color:COLORS.amber,marginBottom:8}}>⏸ APPROVAL REQUIRED — {pendingApproval.module_id}</div>
                       {pendingApproval.output_preview && <pre style={{fontSize:11,color:COLORS.textMuted,background:COLORS.bg,padding:"8px 12px",borderRadius:4,maxHeight:100,overflow:"auto",whiteSpace:"pre-wrap",margin:"0 0 10px 0"}}>{pendingApproval.output_preview}</pre>}
                       <div style={{marginBottom:10}}>
-                        <label style={{fontSize:10,fontFamily:"'JetBrains Mono'",color:COLORS.textDim,letterSpacing:"0.1em",display:"block",marginBottom:4}}>REJECTION FEEDBACK (optional)</label>
-                        <textarea className="input-field" rows={2} placeholder="e.g. Add more security requirements, include OWASP top 10…" value={pendingApproval.feedback || ""} onChange={e => setPendingApproval(p => ({...p, feedback: e.target.value}))} style={{fontSize:12,resize:"vertical"}}/>
+                        <label style={{fontSize:10,fontFamily:"'JetBrains Mono'",color:COLORS.textDim,letterSpacing:"0.1em",display:"block",marginBottom:4}}>FEEDBACK FOR RETRY <span style={{color:COLORS.textDim,fontWeight:400}}>(tell the model what to fix — this gets injected into the prompt)</span></label>
+                        <textarea className="input-field" rows={2} placeholder="e.g. Add more security requirements, include OWASP top 10, cover authentication edge cases…" value={pendingApproval.feedback || ""} onChange={e => setPendingApproval(p => ({...p, feedback: e.target.value}))} style={{fontSize:12,resize:"vertical"}}/>
                       </div>
                       <div style={{display:"flex",gap:10}}>
                         <button className="btn btn-primary" style={{flex:1,justifyContent:"center"}} onClick={async()=>{
@@ -714,7 +743,7 @@ export default function App() {
                           await fetch(`${API}/executions/${currentRunId}/reject`,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({feedback})});
                           setPendingApproval(null);
                           addLog("warn",`↻ Rejected — retrying with feedback: ${feedback || "(no feedback)"}`,pendingApproval.module_id);
-                        }}>↻ Reject & Retry</button>
+                        }}>↻ Reject & Retry with Feedback</button>
                       </div>
                     </div>
                   )}
@@ -726,6 +755,28 @@ export default function App() {
                       <div style={{fontSize:12,color:COLORS.textMuted}}>Modules: {runStats.moduleCount}</div>
                       <div style={{fontSize:12,color:COLORS.textMuted}}>Tokens: {runStats.tokens.toLocaleString()}</div>
                       {runStats.cost > 0 && <div style={{fontSize:12,color:COLORS.textMuted}}>Cost: ${runStats.cost < 0.001 ? '<0.001' : runStats.cost.toFixed(3)}</div>}
+                      {runStats.securityScore != null && (
+                        <div style={{marginTop:8}}>
+                          <div style={{fontSize:10,fontFamily:"'JetBrains Mono'",color:COLORS.textDim,letterSpacing:"0.08em",marginBottom:4}}>SECURITY SCORE</div>
+                          <div style={{display:"flex",alignItems:"center",gap:8}}>
+                            <div style={{flex:1,height:6,background:COLORS.bg,borderRadius:3,overflow:"hidden"}}>
+                              <div style={{width:`${runStats.securityScore}%`,height:"100%",borderRadius:3,background:runStats.securityScore>=80?COLORS.green:runStats.securityScore>=50?COLORS.amber:COLORS.red,transition:"width .5s ease"}}/>
+                            </div>
+                            <span style={{fontSize:13,fontWeight:800,fontFamily:"'JetBrains Mono'",color:runStats.securityScore>=80?COLORS.green:runStats.securityScore>=50?COLORS.amber:COLORS.red}}>{runStats.securityScore}/100</span>
+                          </div>
+                        </div>
+                      )}
+                      {runStats.accuracyScore != null && (
+                        <div style={{marginTop:6}}>
+                          <div style={{fontSize:10,fontFamily:"'JetBrains Mono'",color:COLORS.textDim,letterSpacing:"0.08em",marginBottom:4}}>ACCURACY</div>
+                          <div style={{display:"flex",alignItems:"center",gap:8}}>
+                            <div style={{flex:1,height:6,background:COLORS.bg,borderRadius:3,overflow:"hidden"}}>
+                              <div style={{width:`${runStats.accuracyScore}%`,height:"100%",borderRadius:3,background:runStats.accuracyScore>=80?COLORS.green:runStats.accuracyScore>=50?COLORS.amber:COLORS.red,transition:"width .5s ease"}}/>
+                            </div>
+                            <span style={{fontSize:13,fontWeight:800,fontFamily:"'JetBrains Mono'",color:runStats.accuracyScore>=80?COLORS.green:runStats.accuracyScore>=50?COLORS.amber:COLORS.red}}>{runStats.accuracyScore}/100</span>
+                          </div>
+                        </div>
+                      )}
                       {currentRunId && <div style={{fontSize:11,fontFamily:"'JetBrains Mono'",color:COLORS.textDim,marginTop:6}}>Run ID: #{currentRunId}</div>}
                     </div>
                   )}
@@ -753,6 +804,37 @@ export default function App() {
                 </div>
               </div>
             </div>
+
+            {/* ── Score Overview Card ── */}
+            {runComplete && runStats && (runStats.securityScore != null || runStats.accuracyScore != null) && (
+              <div style={{marginTop:20,marginBottom:20}}>
+                <div style={{fontSize:11,fontFamily:"'JetBrains Mono'",color:COLORS.textDim,letterSpacing:"0.1em",textTransform:"uppercase",marginBottom:12}}>Workflow Scores</div>
+                <div style={{display:"flex",gap:16}}>
+                  {runStats.securityScore != null && (
+                    <div className="score-gauge">
+                      <div style={{fontSize:10,fontFamily:"'JetBrains Mono'",color:COLORS.textDim,letterSpacing:"0.08em",textTransform:"uppercase"}}>Security</div>
+                      <div style={{fontSize:36,fontWeight:900,fontFamily:"'JetBrains Mono'",color:runStats.securityScore>=80?COLORS.green:runStats.securityScore>=50?COLORS.amber:COLORS.red,lineHeight:1}}>{runStats.securityScore}</div>
+                      <div style={{fontSize:11,color:COLORS.textDim,fontFamily:"'JetBrains Mono'"}}>/ 100</div>
+                      <div style={{width:"100%",height:6,background:COLORS.bg,borderRadius:3,overflow:"hidden",marginTop:4}}>
+                        <div style={{width:`${runStats.securityScore}%`,height:"100%",borderRadius:3,background:runStats.securityScore>=80?COLORS.green:runStats.securityScore>=50?COLORS.amber:COLORS.red,transition:"width .8s ease"}}/>
+                      </div>
+                      {runStats.semgrepResults && <div style={{fontSize:10,color:COLORS.textMuted,marginTop:4}}>{runStats.semgrepResults.total_findings || 0} SAST finding(s)</div>}
+                    </div>
+                  )}
+                  {runStats.accuracyScore != null && (
+                    <div className="score-gauge">
+                      <div style={{fontSize:10,fontFamily:"'JetBrains Mono'",color:COLORS.textDim,letterSpacing:"0.08em",textTransform:"uppercase"}}>Accuracy</div>
+                      <div style={{fontSize:36,fontWeight:900,fontFamily:"'JetBrains Mono'",color:runStats.accuracyScore>=80?COLORS.green:runStats.accuracyScore>=50?COLORS.amber:COLORS.red,lineHeight:1}}>{runStats.accuracyScore}</div>
+                      <div style={{fontSize:11,color:COLORS.textDim,fontFamily:"'JetBrains Mono'"}}>/ 100</div>
+                      <div style={{width:"100%",height:6,background:COLORS.bg,borderRadius:3,overflow:"hidden",marginTop:4}}>
+                        <div style={{width:`${runStats.accuracyScore}%`,height:"100%",borderRadius:3,background:runStats.accuracyScore>=80?COLORS.green:runStats.accuracyScore>=50?COLORS.amber:COLORS.red,transition:"width .8s ease"}}/>
+                      </div>
+                      <div style={{fontSize:10,color:COLORS.textMuted,marginTop:4}}>Judge evaluation</div>
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
 
             {/* ── Module Output Viewer ── */}
             {runResults && Object.keys(runResults).length > 0 && (
@@ -796,12 +878,61 @@ export default function App() {
                         </button>
                       );
                     })}
+                    {runStats?.semgrepResults && (
+                      <button onClick={() => setViewingOutput("_sast")}
+                        style={{padding:"10px 16px",fontSize:12,fontWeight:700,letterSpacing:"0.04em",textTransform:"uppercase",
+                          cursor:"pointer",border:"none",borderBottom:`2px solid ${viewingOutput==="_sast" ? "#e06c75" : "transparent"}`,
+                          background:viewingOutput==="_sast" ? COLORS.surfaceAlt : "transparent",
+                          color:viewingOutput==="_sast" ? "#e06c75" : COLORS.textMuted,
+                          fontFamily:"'Barlow Condensed',sans-serif",whiteSpace:"nowrap",transition:"all .15s"
+                        }}>
+                        🛡 SAST Results
+                      </button>
+                    )}
                   </div>
                   {viewingOutput && runResults[viewingOutput] && (
                     <div style={{padding:16,maxHeight:500,overflow:"auto"}}>
                       <pre style={{fontFamily:"'JetBrains Mono',monospace",fontSize:12,lineHeight:1.7,color:COLORS.text,whiteSpace:"pre-wrap",wordWrap:"break-word",margin:0}}>
                         {runResults[viewingOutput]}
                       </pre>
+                    </div>
+                  )}
+                  {viewingOutput === "_sast" && runStats?.semgrepResults && (
+                    <div style={{padding:16,maxHeight:500,overflow:"auto"}}>
+                      <div style={{display:"flex",alignItems:"center",gap:12,marginBottom:16}}>
+                        <div style={{fontSize:32,fontWeight:900,fontFamily:"'JetBrains Mono'",color:runStats.securityScore>=80?COLORS.green:runStats.securityScore>=50?COLORS.amber:COLORS.red}}>{runStats.securityScore}/100</div>
+                        <div>
+                          <div style={{fontSize:13,fontWeight:700,color:COLORS.text}}>Security Score</div>
+                          <div style={{fontSize:12,color:COLORS.textMuted}}>{runStats.semgrepResults.total_findings} finding(s) detected</div>
+                        </div>
+                      </div>
+                      {runStats.semgrepResults.by_severity && Object.keys(runStats.semgrepResults.by_severity).length > 0 && (
+                        <div style={{display:"flex",gap:10,marginBottom:16}}>
+                          {Object.entries(runStats.semgrepResults.by_severity).map(([sev, count]) => (
+                            <div key={sev} style={{padding:"6px 12px",borderRadius:4,fontSize:12,fontWeight:700,fontFamily:"'JetBrains Mono'",
+                              background:sev==="ERROR"?COLORS.red+'22':sev==="WARNING"?COLORS.amber+'22':COLORS.textDim+'22',
+                              color:sev==="ERROR"?COLORS.red:sev==="WARNING"?COLORS.amber:COLORS.textMuted,
+                              border:`1px solid ${sev==="ERROR"?COLORS.red:sev==="WARNING"?COLORS.amber:COLORS.textDim}44`}}>
+                              {sev}: {count}
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                      {runStats.semgrepResults.error && <div style={{padding:"8px 12px",background:"#3d0f0a",border:`1px solid ${COLORS.red}44`,borderRadius:4,color:COLORS.red,fontSize:12,marginBottom:12}}>{runStats.semgrepResults.error}</div>}
+                      {runStats.semgrepResults.findings?.length > 0 && (
+                        <div style={{display:"flex",flexDirection:"column",gap:6}}>
+                          {runStats.semgrepResults.findings.map((f, i) => (
+                            <div key={i} className="card" style={{padding:"10px 14px",borderLeft:`3px solid ${f.severity==="ERROR"?COLORS.red:f.severity==="WARNING"?COLORS.amber:COLORS.textDim}`}}>
+                              <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:4}}>
+                                <div style={{fontSize:12,fontWeight:700,fontFamily:"'JetBrains Mono'",color:f.severity==="ERROR"?COLORS.red:f.severity==="WARNING"?COLORS.amber:COLORS.textMuted}}>{f.severity}</div>
+                                {f.line > 0 && <div style={{fontSize:11,color:COLORS.textDim,fontFamily:"'JetBrains Mono'"}}>Line {f.line}</div>}
+                              </div>
+                              <div style={{fontSize:12,color:COLORS.text,marginBottom:2}}>{f.rule}</div>
+                              <div style={{fontSize:11,color:COLORS.textMuted}}>{f.message}</div>
+                            </div>
+                          ))}
+                        </div>
+                      )}
                     </div>
                   )}
                 </div>

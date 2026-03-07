@@ -41,6 +41,7 @@ class ReportModule(BaseModule):
             project_context=project_str,
             all_outputs=all_outputs,
         )
+        prompt += self._get_human_feedback(accumulated_context)
 
         await log_callback("llm", f"→ Sending to {llm_provider or 'gemini'}: executive report generation", "report")
 

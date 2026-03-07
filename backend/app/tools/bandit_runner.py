@@ -1,28 +1,20 @@
 """
-bandit_runner.py — Bandit Python AST Security Runner
+bandit_runner.py — Bandit Static Analysis Runner
 
 WHY THIS FILE:
-  Bandit is PyCQA's Python-specific security linter. Unlike Semgrep's
-  pattern matching, Bandit builds the full Python AST and analyzes:
-  - Dangerous function calls (eval, exec, input in Python 2)
-  - Subprocess calls with shell=True
-  - Hardcoded passwords/secrets via string analysis
-  - Unsafe YAML loading (yaml.load vs yaml.safe_load)
-  - Use of assert for security checks (removed in optimized builds)
-  - SQL query string formatting
-
-  WHY RUN BOTH SEMGREP AND BANDIT:
-  They have overlapping but not identical rule sets. Semgrep has broader
-  language coverage; Bandit has deeper Python-specific analysis.
-  Running both maximizes coverage.
+  Bandit is a Python-native SAST tool designed to find common security
+  issues in Python code. It works reliably on Windows and Linux, installs
+  with pip, and produces structured JSON output.
 
 WHAT IT DOES:
-  Runs `bandit -r -f json` on Python files, parses severity/confidence matrix.
+  Runs `python -m bandit -r -f json` on a directory of extracted code files.
+  Parses the JSON findings and normalizes them to our standard finding format.
 """
 
 import asyncio
 import json
 import subprocess
+import sys
 from app.utils.logger import get_logger
 
 log = get_logger(__name__)
@@ -30,12 +22,24 @@ log = get_logger(__name__)
 
 class BanditRunner:
     """
-    Runs Bandit on Python files and returns normalized security findings.
+    Runs Bandit on a directory and returns normalized security findings.
     """
 
     async def run(self, directory: str) -> list[dict]:
+        """
+        Execute Bandit and parse findings.
+
+        Args:
+            directory: Path to directory containing code files to scan
+
+        Returns:
+            List of normalized finding dicts with severity, message, file, line, cwe
+        """
         try:
-            result = await asyncio.to_thread(self._run_bandit, directory)
+            # Run Bandit in a thread pool to avoid blocking the event loop
+            result = await asyncio.to_thread(
+                self._run_bandit, directory
+            )
             return self._parse_results(result)
         except Exception as e:
             log.error("bandit_error", error=str(e))
@@ -43,45 +47,40 @@ class BanditRunner:
 
     def _run_bandit(self, directory: str) -> dict:
         """Synchronous Bandit execution (called in thread pool)."""
+        cmd = [
+            sys.executable, "-m", "bandit",
+            "-r",                # Recursive scan
+            "-f", "json",        # Machine-parseable output
+            "-q",                # Quiet mode
+            directory,
+        ]
+
         result = subprocess.run(
-            [
-                "bandit",
-                "-r",           # Recursive
-                "-f", "json",   # JSON output format
-                "-ll",          # Only medium and high severity (filter noise)
-                directory,
-            ],
+            cmd,
             capture_output=True,
             text=True,
-            timeout=60,
+            timeout=120,
         )
         try:
-            return json.loads(result.stdout) if result.stdout else {}
+            return json.loads(result.stdout) if result.stdout.strip() else {}
         except json.JSONDecodeError:
+            log.warning("bandit_json_parse_error", stdout=result.stdout[:200] if result.stdout else "empty")
             return {}
 
     def _parse_results(self, raw: dict) -> list[dict]:
         """Normalize Bandit JSON output to standard finding format."""
         findings = []
         for result in raw.get("results", []):
-            # Bandit severity: HIGH, MEDIUM, LOW
-            # Bandit confidence: HIGH, MEDIUM, LOW
-            # We only report if BOTH severity AND confidence are MEDIUM+ 
-            # WHY: Reduces false positives — low-confidence findings are noisy
-            severity = result.get("issue_severity", "LOW")
-            confidence = result.get("issue_confidence", "LOW")
-            severity_rank = {"HIGH": 2, "MEDIUM": 1, "LOW": 0}
+            severity = result.get("issue_severity", "MEDIUM").upper()
 
-            if severity_rank.get(severity, 0) < 1 or severity_rank.get(confidence, 0) < 1:
-                continue  # Skip low severity or low confidence
-
-            # Extract CWE from Bandit's test metadata
-            cwe_obj = result.get("issue_cwe", {})
-            cwe = str(cwe_obj.get("id")) if cwe_obj else None
+            # Extract CWE from issue_cwe if available
+            cwe_data = result.get("issue_cwe", {})
+            cwe = str(cwe_data.get("id", "")) if isinstance(cwe_data, dict) else None
 
             findings.append({
                 "tool": "bandit",
                 "severity": severity,
+                "confidence": result.get("issue_confidence", "MEDIUM"),
                 "message": result.get("issue_text", "Security issue detected"),
                 "file": result.get("filename", "unknown"),
                 "line": result.get("line_number", 0),

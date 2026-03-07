@@ -2,3 +2,6 @@ backend/venv
 frontend/node_modules
 .env
 backend/.env
+backend/app/core/__pycache__
+backend/app/modules/builtin/__pycache__
+backend/app/modules/builtin/coren/__pycache__

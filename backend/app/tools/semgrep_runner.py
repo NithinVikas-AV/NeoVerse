@@ -19,6 +19,7 @@ WHAT IT DOES:
 import asyncio
 import json
 import subprocess
+import sys
 from app.utils.logger import get_logger
 
 log = get_logger(__name__)
@@ -52,16 +53,34 @@ class SemgrepRunner:
 
     def _run_semgrep(self, directory: str) -> dict:
         """Synchronous Semgrep execution (called in thread pool)."""
-        result = subprocess.run(
-            [
-                "semgrep",
+        # Try to find semgrep executable
+        import shutil
+        semgrep_cmd = shutil.which('semgrep')
+        if not semgrep_cmd:
+            # Fallback to python module approach
+            cmd = [
+                sys.executable, "-c", 
+                "import semgrep; semgrep.main()",
                 "--config=p/owasp-top-ten",  # OWASP Top 10 vulnerability rules
                 "--config=p/python",          # Python-specific security rules
                 "--json",                     # Machine-parseable output
                 "--no-git-ignore",            # Scan temp files even if gitignored
                 "--quiet",
                 directory,
-            ],
+            ]
+        else:
+            cmd = [
+                semgrep_cmd,
+                "--config=p/owasp-top-ten",  # OWASP Top 10 vulnerability rules
+                "--config=p/python",          # Python-specific security rules
+                "--json",                     # Machine-parseable output
+                "--no-git-ignore",            # Scan temp files even if gitignored
+                "--quiet",
+                directory,
+            ]
+        
+        result = subprocess.run(
+            cmd,
             capture_output=True,
             text=True,
             timeout=120,  # 120s max — OWASP rules can take longer

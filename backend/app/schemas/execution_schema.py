@@ -39,6 +39,9 @@ class RunResponse(BaseModel):
     total_input_tokens: int
     total_output_tokens: int
     estimated_cost_usd: float
+    security_score: float | None = None
+    accuracy_score: float | None = None
+    semgrep_results: dict | None = None
     started_at: datetime | None
     completed_at: datetime | None
     created_at: datetime

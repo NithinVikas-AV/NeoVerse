@@ -23,6 +23,14 @@ from app.utils.logger import get_logger
 
 log = get_logger(__name__)
 
+# Modules whose output IS code — exempt from output guardrails
+# These modules are *expected* to produce subprocess.run(), os.system(), password=, SQL, etc.
+CODE_PRODUCING_MODULES = {"secure_code", "sast"}
+
+# Modules that aggregate previous outputs as input — exempt from input guardrails
+# Their prompts contain code/reports from earlier modules (trusted internal sources, not user input)
+CONTEXT_AGGREGATING_MODULES = {"report", "threat_model", "secure_code", "design"}
+
 
 class GuardedLLMClient(BaseLLMClient):
     """
@@ -48,49 +56,72 @@ class GuardedLLMClient(BaseLLMClient):
         self, prompt: str, system_prompt: str = ""
     ) -> LLMResponse:
         # ── INPUT GUARDRAIL ───────────────────────────────────────────────────
-        input_check = input_guardrail.validate(prompt, module_id=self._module_id)
-
-        if not input_check.safe:
-            log.warning(
-                "llm_call_blocked_by_input_guardrail",
+        if self._module_id in CONTEXT_AGGREGATING_MODULES:
+            log.info(
+                "input_guardrail_skipped_context_module",
                 module=self._module_id,
-                level=input_check.risk.level,
-                threats=input_check.threats,
+                reason="Context-aggregating module — input guardrail exempted",
             )
-            raise GuardrailBlockError(
-                f"[INPUT BLOCKED] {input_check.reason} "
-                f"(risk={input_check.risk.level}, threats={input_check.threats})"
-            )
+        else:
+            input_check = input_guardrail.validate(prompt, module_id=self._module_id)
 
-        # Warn on MEDIUM but proceed
-        if input_check.risk.level == "MEDIUM":
-            log.warning(
-                "llm_call_medium_risk_input",
-                module=self._module_id,
-                threats=input_check.threats,
-            )
+            if not input_check.safe:
+                log.warning(
+                    "llm_call_blocked_by_input_guardrail",
+                    module=self._module_id,
+                    level=input_check.risk.level,
+                    threats=input_check.threats,
+                )
+                raise GuardrailBlockError(
+                    f"[INPUT BLOCKED] {input_check.reason} "
+                    f"(risk={input_check.risk.level}, threats={input_check.threats})"
+                )
+
+            # Warn on MEDIUM but proceed
+            if input_check.risk.level == "MEDIUM":
+                log.warning(
+                    "llm_call_medium_risk_input",
+                    module=self._module_id,
+                    threats=input_check.threats,
+                )
 
         # ── ACTUAL LLM CALL ───────────────────────────────────────────────────
         response = await self._inner.complete_with_metadata(prompt, system_prompt)
 
         # ── OUTPUT GUARDRAIL ──────────────────────────────────────────────────
-        output_check = output_guardrail.validate(response.text, module_id=self._module_id)
-
-        if not output_check.safe:
-            log.warning(
-                "llm_output_blocked_by_guardrail",
+        if self._module_id in CODE_PRODUCING_MODULES:
+            log.info(
+                "output_guardrail_skipped_code_module",
                 module=self._module_id,
-                level=output_check.risk.level,
-                threats=output_check.threats,
+                reason="Code-producing module — output guardrail exempted",
             )
-            raise GuardrailBlockError(
-                f"[OUTPUT BLOCKED] {output_check.reason} "
-                f"(risk={output_check.risk.level}, threats={output_check.threats})"
+        else:
+            output_check = output_guardrail.validate(response.text, module_id=self._module_id)
+
+            if not output_check.safe:
+                log.warning(
+                    "llm_output_blocked_by_guardrail",
+                    module=self._module_id,
+                    level=output_check.risk.level,
+                    threats=output_check.threats,
+                )
+                raise GuardrailBlockError(
+                    f"[OUTPUT BLOCKED] {output_check.reason} "
+                    f"(risk={output_check.risk.level}, threats={output_check.threats})"
+                )
+
+            # Replace text with safe (possibly redacted) version
+            return LLMResponse(
+                text=output_check.safe_output,
+                input_tokens=response.input_tokens,
+                output_tokens=response.output_tokens,
+                model=response.model,
+                provider=response.provider,
             )
 
-        # Replace text with safe (possibly redacted) version
+        # Code-producing module — return raw output
         return LLMResponse(
-            text=output_check.safe_output,
+            text=response.text,
             input_tokens=response.input_tokens,
             output_tokens=response.output_tokens,
             model=response.model,

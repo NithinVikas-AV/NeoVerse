@@ -57,6 +57,11 @@ class WorkflowRun(Base):
     total_output_tokens: Mapped[int] = mapped_column(Integer, default=0)
     estimated_cost_usd: Mapped[float] = mapped_column(Float, default=0.0)
 
+    # Post-workflow scoring
+    security_score: Mapped[float | None] = mapped_column(Float, nullable=True)       # 0-100 from Semgrep SAST
+    accuracy_score: Mapped[float | None] = mapped_column(Float, nullable=True)       # 0-100 from judge evaluation
+    semgrep_results: Mapped[dict | None] = mapped_column(JSON, nullable=True)        # Raw Semgrep findings
+
     started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

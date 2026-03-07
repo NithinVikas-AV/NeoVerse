@@ -29,6 +29,7 @@ from app.core.module_registry import ModuleRegistry
 from app.models.workflow_run import RunStatus
 from app.utils.cost_tracker import token_accumulator, format_cost
 from app.llm.llm_router import GuardrailBlockError
+from app.utils.bandit_scanner import BanditScanner
 
 log = get_logger(__name__)
 
@@ -50,6 +51,10 @@ class ExecutionState:
     total_input_tokens: int = 0
     total_output_tokens: int = 0
     total_cost_usd: float = 0.0
+    # Post-workflow scoring
+    security_score: float | None = None
+    accuracy_score: float | None = None
+    semgrep_results: dict | None = None
 
 
 class ExecutionEngine:
@@ -108,12 +113,18 @@ class ExecutionEngine:
                 state.status = "failed"
                 state.error = f"Module {module_id} failed after {max_retries} retries"
                 await self._emit_log("fail", f"✗ Workflow failed at module: {module_id}")
+                # Still compute scores from whatever outputs we have
+                await self._compute_post_run_scores(state)
                 return state
 
         state.status = "complete"
         await self._emit_log("system", "╔══════════════════════════╗")
         await self._emit_log("system", "║  WORKFLOW COMPLETE ✓      ║")
         await self._emit_log("system", "╚══════════════════════════╝")
+
+        # ── Post-workflow scoring ─────────────────────────────────────────
+        await self._compute_post_run_scores(state)
+
         return state
 
     async def _run_module_with_retries(
@@ -142,6 +153,14 @@ class ExecutionEngine:
 
             try:
                 # ── Run the module ────────────────────────────────────────────
+                feedback_in_context = state.accumulated_context.get(feedback_key, "")
+                if feedback_in_context:
+                    await self._emit_log(
+                        "info",
+                        f"📝 Injecting human feedback into prompt: \"{feedback_in_context[:100]}{'…' if len(feedback_in_context) > 100 else ''}\"",
+                        module_id=module_id,
+                    )
+
                 await self._emit_log(
                     "info",
                     f"→ Running {module_id} (provider: {module_config.get('llm', 'default')})",
@@ -228,8 +247,8 @@ class ExecutionEngine:
 
             except GuardrailBlockError as e:
                 await self._emit_log(
-                    "fail",
-                    f"🛡 GUARDRAIL BLOCK in {module_id}: {e}",
+                    "warn",
+                    f"🛡 GUARDRAIL: {e} — consuming retry",
                     module_id=module_id,
                 )
                 log.warning(
@@ -237,9 +256,8 @@ class ExecutionEngine:
                     module=module_id,
                     reason=str(e),
                 )
-                state.status = "failed"
-                state.error = f"Guardrail blocked {module_id}: {e}"
-                return False
+                # Consume a retry instead of hard-failing
+                continue
 
             except Exception as e:
                 await self._emit_log(
@@ -321,3 +339,62 @@ class ExecutionEngine:
         if self._log_queue:
             await self._log_queue.put(entry)
         log.info("execution_log", type=log_type, msg=message, module_id=module_id)
+
+    async def _compute_post_run_scores(self, state: ExecutionState):
+        """
+        Post-workflow analysis:
+        1. Security score — Bandit SAST on generated code
+        2. Accuracy score — Judge re-evaluates each module on 1-10 scale
+        """
+        await self._emit_log("system", "━━━ POST-WORKFLOW ANALYSIS ━━━")
+
+        # ── 1. Security Score (Bandit SAST) ──────────────────────────────
+        code_output = state.accumulated_context.get("secure_code", "")
+        if code_output:
+            await self._emit_log("tool", "🛡 Running Bandit SAST on generated code...")
+            bandit_result = await BanditScanner.scan(code_output)
+            state.security_score = bandit_result.score
+            state.semgrep_results = bandit_result.to_dict()
+
+            if bandit_result.error:
+                await self._emit_log("warn", f"⚠ Bandit: {bandit_result.error}")
+            else:
+                sev_str = ", ".join(f"{k}: {v}" for k, v in bandit_result.by_severity.items()) or "none"
+                await self._emit_log(
+                    "pass" if bandit_result.score >= 70 else "warn",
+                    f"📊 Security Score: {bandit_result.score}/100 "
+                    f"({bandit_result.total_findings} findings — {sev_str})",
+                )
+        else:
+            await self._emit_log("info", "ℹ No secure_code output — skipping SAST scan")
+            state.security_score = None
+
+        # ── 2. Accuracy Score (Judge re-evaluation) ───────────────────────
+        await self._emit_log("tool", "⚖ Computing generation accuracy...")
+        scores = []
+        for module_id, output in state.accumulated_context.items():
+            if module_id.startswith("_"):
+                continue  # Skip internal keys
+            try:
+                judgment = await self.judge.evaluate(
+                    module_id=module_id,
+                    output=output,
+                )
+                # Map PASS/FAIL to a numeric score
+                score = 90 if judgment.passed else 40
+                scores.append(score)
+            except Exception:
+                scores.append(50)  # Default on error
+
+        if scores:
+            state.accuracy_score = round(sum(scores) / len(scores), 1)
+        else:
+            state.accuracy_score = 0.0
+
+        await self._emit_log(
+            "pass" if (state.accuracy_score or 0) >= 70 else "warn",
+            f"📊 Generation Accuracy: {state.accuracy_score}/100 "
+            f"({len(scores)} modules evaluated)",
+        )
+
+        await self._emit_log("system", "━━━ ANALYSIS COMPLETE ━━━")

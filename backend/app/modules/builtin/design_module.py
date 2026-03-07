@@ -44,6 +44,7 @@ class DesignModule(BaseModule):
             project_context=project_str,
             requirements=requirements,
         )
+        prompt += self._get_human_feedback(accumulated_context)
 
         client = await get_llm_client(llm_provider, module_id=self.module_id, log_callback=log_callback)
         output = await client.complete(prompt)

@@ -143,6 +143,11 @@ class ExecutionService:
                     run.total_output_tokens = state.total_output_tokens
                     run.estimated_cost_usd = state.total_cost_usd
 
+                    # ── Save post-workflow scores ──────────────────────────────
+                    run.security_score = state.security_score
+                    run.accuracy_score = state.accuracy_score
+                    run.semgrep_results = state.semgrep_results
+
                     # ── Create ModuleRun records for per-module tracking ───────
                     for i, mod_cfg in enumerate(workflow_config.get("modules", [])):
                         mod_id = mod_cfg["id"]

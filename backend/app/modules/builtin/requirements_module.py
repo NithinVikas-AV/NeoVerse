@@ -41,6 +41,7 @@ class RequirementsModule(BaseModule):
         project_str = self._format_project_context(project_context)
 
         prompt = prompt_template.format(project_context=project_str)
+        prompt += self._get_human_feedback(accumulated_context)
 
         await log_callback("llm", f"→ Sending to {llm_provider or 'gemini'}: requirements extraction", "requirements")
 

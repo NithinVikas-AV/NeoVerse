@@ -81,9 +81,31 @@ class BaseModule(ABC):
         keys = modules or list(accumulated.keys())
         sections = []
         for key in keys:
+            # Skip internal keys (e.g. _human_feedback_*)
+            if key.startswith("_"):
+                continue
             if key in accumulated:
                 sections.append(f"=== {key.upper()} OUTPUT ===\n{accumulated[key]}")
         return "\n\n".join(sections)
+
+    def _get_human_feedback(self, accumulated_context: dict) -> str:
+        """
+        Check if there is human reviewer feedback for this module from a
+        previous rejection.  Returns a formatted instruction block that
+        should be appended to the LLM prompt, or an empty string if none.
+        """
+        feedback = accumulated_context.get(f"_human_feedback_{self.module_id}", "")
+        if not feedback:
+            return ""
+        return (
+            "\n\n"
+            "=== HUMAN REVIEWER FEEDBACK ===\n"
+            "A human reviewer rejected the previous attempt of this module "
+            "and provided the following feedback. You MUST address every "
+            "point raised below in your new output:\n\n"
+            f"{feedback}\n"
+            "=== END FEEDBACK ===\n"
+        )
 
     def _load_prompt(self, filename: str) -> str:
         """Load a prompt template from the prompts directory."""

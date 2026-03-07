@@ -50,6 +50,7 @@ class SecureCodeModule(BaseModule):
             project_context=project_str,
             previous_outputs=previous,
         )
+        prompt += self._get_human_feedback(accumulated_context)
 
         # Default to Groq for speed on code generation
         effective_provider = llm_provider or "groq"

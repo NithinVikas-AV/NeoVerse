@@ -1,20 +1,21 @@
 """
-sast_module.py — SAST Static Analysis Module (Semgrep)
+sast_module.py — SAST Static Analysis Module (Bandit)
 
 WHY THIS MODULE:
   LLMs can generate subtly insecure code even with good prompts.
   Static analysis tools catch these patterns deterministically.
   They don't need an LLM — they scan the AST and file content directly.
 
-  WHY SEMGREP:
-  - Multi-language, 3000+ rules, regex-based pattern matching
+  WHY BANDIT:
+  - Python-native SAST tool, installs cleanly via pip
   - Catches: injection patterns, insecure deserialization, weak crypto
   - No hallucinations, precise results (line numbers, severity, confidence)
+  - Works reliably on Windows and Linux
 
 WHAT IT DOES:
   1. Extracts code blocks from the secure_code module output
   2. Writes them to temporary files
-  3. Runs Semgrep as a subprocess
+  3. Runs Bandit as a subprocess
   4. Parses JSON output and returns findings sorted by severity
 """
 
@@ -22,7 +23,7 @@ import re
 import tempfile
 import os
 from app.modules.core.base_module import BaseModule
-from app.tools.semgrep_runner import SemgrepRunner
+from app.tools.bandit_runner import BanditRunner
 
 
 class SASTModule(BaseModule):
@@ -77,10 +78,10 @@ class SASTModule(BaseModule):
 
             await log_callback("tool", f"🔍 Scanning {len(files_written)} code files...", "sast")
 
-            # ── Semgrep ───────────────────────────────────────────────────────
-            await log_callback("tool", "🔍 Running Semgrep static analysis", "sast")
-            semgrep = SemgrepRunner()
-            all_findings = await semgrep.run(tmpdir)
+            # ── Bandit ───────────────────────────────────────────────────────
+            await log_callback("tool", "🔍 Running Bandit static analysis", "sast")
+            bandit = BanditRunner()
+            all_findings = await bandit.run(tmpdir)
 
         # ── Aggregate and format results ──────────────────────────────────────
         high = [f for f in all_findings if f.get("severity") == "HIGH"]
@@ -91,7 +92,7 @@ class SASTModule(BaseModule):
             for finding in findings:
                 await log_callback(
                     "warn" if severity == "MEDIUM" else "fail",
-                    f"⚠ Semgrep: {finding.get('message')} (CWE-{finding.get('cwe', '?')})",
+                    f"⚠ Bandit: {finding.get('message')} (CWE-{finding.get('cwe', '?')})",
                     "sast",
                 )
 
