@@ -83,10 +83,12 @@ const BackendStatus = ({ status }) => (
   </div>
 );
 
+
 // ─── MAIN APP ─────────────────────────────────────────────────────────────────
 export default function App() {
   const [tab, setTab] = useState("builder");
   const [backendStatus, setBackendStatus] = useState("checking");
+  const [notifyOnComplete, setNotifyOnComplete] = useState(false);
 
   // ── Workflow state ─────────────────────────────────────────────────────────
   const [savedWorkflows, setSavedWorkflows] = useState([]);
@@ -99,6 +101,8 @@ export default function App() {
     {id:"report",llm:"gemini",retries:2,completion_criteria:"",require_approval:false},
   ]);
   const [pendingApproval, setPendingApproval] = useState(null);  // {module_id, output_preview}
+  const [runningCost, setRunningCost] = useState(0);
+  const [runningTokens, setRunningTokens] = useState(0);
   const [workflowName, setWorkflowName] = useState("My SSDLC Workflow");
   const [projectInput, setProjectInput] = useState("A REST API for a financial transaction system with user authentication, payment processing, and audit logging.");
   const [expandedModule, setExpandedModule] = useState(null);
@@ -117,6 +121,8 @@ export default function App() {
   const [viewingOutput, setViewingOutput] = useState(null);
   const logsRef = useRef(null);
   const esRef = useRef(null);
+  const notifyRef = useRef(false);
+  useEffect(() => { notifyRef.current = notifyOnComplete; }, [notifyOnComplete]);
 
   // ── Custom modules state ───────────────────────────────────────────────────
   const [customModules, setCustomModules] = useState([]);
@@ -217,6 +223,8 @@ export default function App() {
     setRunResults(null);
     setViewingOutput(null);
     setModuleStatuses({});
+    setRunningCost(0);
+    setRunningTokens(0);
 
     // Close any existing SSE stream
     if (esRef.current) esRef.current.close();
@@ -274,8 +282,11 @@ export default function App() {
             fetch(`${API}/executions/${run.id}`)
               .then(r => r.json())
               .then(finalRun => {
+                const totalTokens = (finalRun.total_input_tokens || 0) + (finalRun.total_output_tokens || 0);
+                const totalCost = finalRun.estimated_cost_usd || 0;
                 setRunStats({
-                  tokens: (finalRun.total_input_tokens || 0) + (finalRun.total_output_tokens || 0),
+                  tokens: totalTokens,
+                  cost: totalCost,
                   status: finalRun.status,
                   moduleCount: selectedModules.length,
                 });
@@ -286,6 +297,15 @@ export default function App() {
                 }
                 if (finalRun.status === "failed") {
                   setRunError(finalRun.error_message || "Workflow failed");
+                }
+                // Browser notification
+                if (notifyRef.current && Notification.permission === "granted") {
+                  const status = finalRun.status === "failed" ? "❌ FAILED" : "✅ Complete";
+                  new Notification(`SSDLC Workflow ${status}`, {
+                    body: `${workflowName}\nTokens: ${totalTokens.toLocaleString()} · Cost: $${totalCost < 0.001 ? '<0.001' : totalCost.toFixed(3)}`,
+                    icon: "data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><text y='28' font-size='28'>🛡️</text></svg>",
+                    tag: `ssdlc-run-${run.id}`,
+                  });
                 }
               })
               .catch(() => { setRunning(false); setRunComplete(true); });
@@ -303,6 +323,9 @@ export default function App() {
           if (entry.module_id) {
             if (entry.type === "pass") {
               setModuleStatuses(p => ({...p, [entry.module_id]: "pass"}));
+              // Track running cost/tokens
+              if (entry.cost_usd) setRunningCost(p => p + entry.cost_usd);
+              if (entry.tokens) setRunningTokens(p => p + entry.tokens);
             } else if (["llm","tool","info","warn"].includes(entry.type)) {
               setModuleStatuses(p => ({...p, [entry.module_id]: p[entry.module_id] === "pass" ? "pass" : "running"}));
             } else if (entry.type === "fail") {
@@ -447,6 +470,16 @@ export default function App() {
                 <button className="btn btn-ghost" onClick={saveWorkflow} disabled={saving||backendStatus!=="connected"}>
                   {saving ? "Saving..." : "💾 Save Workflow"}
                 </button>
+                <label style={{display:"flex",alignItems:"center",gap:6,cursor:"pointer",fontSize:12,fontFamily:"'JetBrains Mono'",color:notifyOnComplete?COLORS.green:COLORS.textMuted}}>
+                  <input type="checkbox" checked={notifyOnComplete} onChange={async(e)=>{
+                    if(e.target.checked && Notification.permission!=="granted"){
+                      const perm = await Notification.requestPermission();
+                      if(perm!=="granted"){setNotifyOnComplete(false);return;}
+                    }
+                    setNotifyOnComplete(e.target.checked);
+                  }} style={{accentColor:COLORS.green}}/>
+                  🔔 NOTIFY ON COMPLETE
+                </label>
                 <button className="btn btn-ghost" onClick={() => document.getElementById("import-wf-input").click()} disabled={backendStatus!=="connected"}>
                   📂 Import JSON
                 </button>
@@ -646,6 +679,17 @@ export default function App() {
                       ▶ Start Run
                     </button>
                   )}
+                  {running && (
+                    <div className="card" style={{padding:10,borderColor:COLORS.amber+'44',background:COLORS.amber+'0d'}}>
+                      <div style={{display:"flex",justifyContent:"space-between",alignItems:"center"}}>
+                        <div style={{fontSize:12,fontFamily:"'JetBrains Mono'",color:COLORS.amber}}>⏳ Running...</div>
+                        <div style={{fontSize:11,fontFamily:"'JetBrains Mono'",color:COLORS.textMuted}}>
+                          Tokens: {runningTokens.toLocaleString()}
+                          {runningCost > 0 && <> · Cost: ${runningCost < 0.001 ? '<0.001' : runningCost.toFixed(4)}</>}
+                        </div>
+                      </div>
+                    </div>
+                  )}
                   {running && !pendingApproval && (
                     <button className="btn btn-danger" style={{justifyContent:"center"}} onClick={cancelRun}>
                       ⬛ Cancel Run
@@ -676,6 +720,7 @@ export default function App() {
                       </div>
                       <div style={{fontSize:12,color:COLORS.textMuted}}>Modules: {runStats.moduleCount}</div>
                       <div style={{fontSize:12,color:COLORS.textMuted}}>Tokens: {runStats.tokens.toLocaleString()}</div>
+                      {runStats.cost > 0 && <div style={{fontSize:12,color:COLORS.textMuted}}>Cost: ${runStats.cost < 0.001 ? '<0.001' : runStats.cost.toFixed(3)}</div>}
                       {currentRunId && <div style={{fontSize:11,fontFamily:"'JetBrains Mono'",color:COLORS.textDim,marginTop:6}}>Run ID: #{currentRunId}</div>}
                     </div>
                   )}
@@ -970,6 +1015,7 @@ function RunHistory({ API }) {
                 <div style={{fontSize:12,color:COLORS.textMuted,fontFamily:"'JetBrains Mono'"}}>
                   {new Date(run.created_at).toLocaleString()} ·
                   Tokens: {((run.total_input_tokens||0)+(run.total_output_tokens||0)).toLocaleString()}
+                  {run.estimated_cost_usd > 0 && <> · Cost: ${run.estimated_cost_usd < 0.001 ? '<0.001' : run.estimated_cost_usd.toFixed(3)}</>}
                 </div>
               </div>
               <button className="btn btn-ghost" style={{padding:"4px 10px",fontSize:11,color:COLORS.red}} onClick={async(e)=>{

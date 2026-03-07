@@ -55,15 +55,16 @@ class SemgrepRunner:
         result = subprocess.run(
             [
                 "semgrep",
-                "--config=auto",    # Uses Semgrep's auto-detection for language rules
-                "--json",           # Machine-parseable output
-                "--no-git-ignore",  # Scan temp files even if gitignored
+                "--config=p/owasp-top-ten",  # OWASP Top 10 vulnerability rules
+                "--config=p/python",          # Python-specific security rules
+                "--json",                     # Machine-parseable output
+                "--no-git-ignore",            # Scan temp files even if gitignored
                 "--quiet",
                 directory,
             ],
             capture_output=True,
             text=True,
-            timeout=60,  # 60s max — prevents hanging on large codebases
+            timeout=120,  # 120s max — OWASP rules can take longer
         )
         try:
             return json.loads(result.stdout) if result.stdout else {}
