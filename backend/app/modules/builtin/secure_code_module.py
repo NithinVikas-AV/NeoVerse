@@ -53,7 +53,7 @@ class SecureCodeModule(BaseModule):
 
         # Default to Groq for speed on code generation
         effective_provider = llm_provider or "groq"
-        client = get_llm_client(effective_provider, module_id=self.module_id)
+        client = await get_llm_client(effective_provider, module_id=self.module_id, log_callback=log_callback)
         output = await client.complete(prompt)
 
         await log_callback("llm", f"← Received: {len(output)} chars (code generated)", "secure_code")

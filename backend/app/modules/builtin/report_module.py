@@ -44,7 +44,7 @@ class ReportModule(BaseModule):
 
         await log_callback("llm", f"→ Sending to {llm_provider or 'gemini'}: executive report generation", "report")
 
-        client = get_llm_client(llm_provider, module_id=self.module_id)
+        client = await get_llm_client(llm_provider, module_id=self.module_id, log_callback=log_callback)
         output = await client.complete(prompt)
 
         await log_callback("llm", f"← Received: {len(output)} chars (report generated)", "report")
