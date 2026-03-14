@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef, useCallback } from "react";
+import IDEWrapper from "./components/IDEWrapper";
 
 const API = "/api/v1";
 
@@ -89,6 +90,31 @@ const BackendStatus = ({ status }) => (
 );
 
 
+// ─── UTILS ────────────────────────────────────────────────────────────────────
+const parseMarkdownToFiles = (markdown) => {
+  const files = {};
+  const codeBlockRegex = /```(\w+)?\n([\s\S]*?)```/g;
+  let match;
+  let fileCount = 1;
+  while ((match = codeBlockRegex.exec(markdown)) !== null) {
+    const lang = match[1] || "txt";
+    const content = match[2];
+    let ext = lang;
+    if (lang === "javascript") ext = "js";
+    if (lang === "python") ext = "py";
+    if (lang === "typescript") ext = "ts";
+    if (lang === "json") ext = "json";
+    if (lang === "javascriptreact" || lang === "jsx") ext = "jsx";
+    if (lang === "bash" || lang === "sh") ext = "sh";
+    files[`file${fileCount}.${ext}`] = content;
+    fileCount++;
+  }
+  if (Object.keys(files).length === 0) {
+    files["output.md"] = markdown;
+  }
+  return files;
+};
+
 // ─── MAIN APP ─────────────────────────────────────────────────────────────────
 export default function App() {
   const [tab, setTab] = useState("builder");
@@ -124,6 +150,7 @@ export default function App() {
   const [runError, setRunError] = useState("");
   const [runResults, setRunResults] = useState(null);
   const [viewingOutput, setViewingOutput] = useState(null);
+  const [showIDE, setShowIDE] = useState(false);
   const logsRef = useRef(null);
   const esRef = useRef(null);
   const notifyRef = useRef(false);
@@ -842,6 +869,10 @@ export default function App() {
                 <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",marginBottom:12}}>
                   <div style={{fontSize:11,fontFamily:"'JetBrains Mono'",color:COLORS.textDim,letterSpacing:"0.1em",textTransform:"uppercase"}}>Module Outputs</div>
                   <div style={{display:"flex",gap:8}}>
+                      <button className="btn btn-ghost" style={{padding:"4px 12px",fontSize:11}} onClick={() => {
+                        const files = parseMarkdownToFiles(runResults[viewingOutput]);
+                        if (files) setShowIDE(files);
+                      }}>💻 Open in IDE</button>
                     {runResults.report && (
                       <button className="btn btn-ghost" style={{padding:"4px 12px",fontSize:11}} onClick={() => {
                         const blob = new Blob([runResults.report], {type:"text/markdown"});
@@ -890,14 +921,18 @@ export default function App() {
                       </button>
                     )}
                   </div>
-                  {viewingOutput && runResults[viewingOutput] && (
+                  {showIDE ? (
+                    <div style={{padding: 16}}>
+                      <IDEWrapper initialFiles={showIDE} onClose={() => setShowIDE(false)} />
+                    </div>
+                  ) : viewingOutput && runResults[viewingOutput] && viewingOutput !== "_sast" && (
                     <div style={{padding:16,maxHeight:500,overflow:"auto"}}>
                       <pre style={{fontFamily:"'JetBrains Mono',monospace",fontSize:12,lineHeight:1.7,color:COLORS.text,whiteSpace:"pre-wrap",wordWrap:"break-word",margin:0}}>
                         {runResults[viewingOutput]}
                       </pre>
                     </div>
                   )}
-                  {viewingOutput === "_sast" && runStats?.semgrepResults && (
+                  {viewingOutput === "_sast" && runStats?.semgrepResults && !showIDE && (
                     <div style={{padding:16,maxHeight:500,overflow:"auto"}}>
                       <div style={{display:"flex",alignItems:"center",gap:12,marginBottom:16}}>
                         <div style={{fontSize:32,fontWeight:900,fontFamily:"'JetBrains Mono'",color:runStats.securityScore>=80?COLORS.green:runStats.securityScore>=50?COLORS.amber:COLORS.red}}>{runStats.securityScore}/100</div>
