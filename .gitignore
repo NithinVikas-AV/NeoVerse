@@ -5,3 +5,4 @@ backend/.env
 backend/app/core/__pycache__
 backend/app/modules/builtin/__pycache__
 backend/app/modules/builtin/coren/__pycache__
+mini_cursor
